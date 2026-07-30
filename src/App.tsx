@@ -202,8 +202,10 @@ function App() {
             <Globe2 size={22} aria-hidden="true" />
           </div>
           <div>
-            <strong>Local First</strong>
-            <span>{runtime.shell === 'electron' ? 'Desktop' : 'Browser preview'}</span>
+            <strong>Local-First</strong>
+            <span>
+              Domain Management · {runtime.shell === 'electron' ? 'Desktop' : 'Browser preview'}
+            </span>
           </div>
         </div>
 
@@ -236,7 +238,7 @@ function App() {
       <main className="workspace">
         <header className="topbar">
           <div>
-            <p className="eyebrow">Domain Desk</p>
+            <p className="eyebrow">AAHA · Local-First Series</p>
             <h1>{titleForView(view)}</h1>
           </div>
           <div className="topbar-actions">
@@ -361,8 +363,8 @@ function LockedProfiles({
             <Globe2 size={24} aria-hidden="true" />
           </div>
           <div>
-            <p className="eyebrow">Local First</p>
-            <h1>Profiles</h1>
+            <p className="eyebrow">Adam And His Agents · Local-First Series</p>
+            <h1>Local-First Domain Management</h1>
           </div>
         </div>
 
@@ -463,7 +465,10 @@ function Overview({
       <div className="action-band">
         <div>
           <h2>Registrar Connections</h2>
-          <p>Local First Domain Desk keeps credentials, sync state, and inventory on this machine.</p>
+          <p>
+            AAHA Local-First Domain Management keeps credentials, sync state, and inventory on this
+            machine.
+          </p>
         </div>
         <button type="button" onClick={onAddConnection}>
           <Plus size={17} aria-hidden="true" />

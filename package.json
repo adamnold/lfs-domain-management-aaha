@@ -1,7 +1,26 @@
 {
-  "name": "local-first-domain-desk",
+  "name": "lfs-domain-management-aaha",
+  "productName": "Local-First Domain Management",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "AAHA Local-First Series desktop application for encrypted, on-device domain inventory across multiple registrars.",
+  "author": "Adam And His Agents (AAHA)",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adamnold/lfs-domain-management-aaha.git"
+  },
+  "homepage": "https://github.com/adamnold/lfs-domain-management-aaha#readme",
+  "bugs": {
+    "url": "https://github.com/adamnold/lfs-domain-management-aaha/issues"
+  },
+  "keywords": [
+    "aaha",
+    "local-first",
+    "domain-management",
+    "electron",
+    "react"
+  ],
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
-contextBridge.exposeInMainWorld('domainDesk', {
+contextBridge.exposeInMainWorld('localFirstDomainManagement', {
   getRuntimeMode: () => ipcRenderer.invoke('runtime:getMode'),
   getPublicIp: () => ipcRenderer.invoke('registrar:getPublicIp'),
   testConnection: (request) => ipcRenderer.invoke('registrar:testConnection', request),

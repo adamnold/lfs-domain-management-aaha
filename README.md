@@ -1,74 +1,133 @@
-# Local First Domain Desk
+# Local-First Domain Management
 
-Local-first desktop domain management for multiple registrars.
+**An Adam And His Agents (AAHA) Local-First Series application.**
 
-## Current Scope
+Local-First Domain Management is an early desktop application for keeping encrypted registrar connection profiles and a consolidated domain inventory on the user's machine. It currently supports connection tests and inventory sync for Cloudflare, IONOS, Namecheap, Name.com, and Porkbun.
 
-- Encrypted local profiles with separate passphrases
-- Registrar connection vault for Namecheap, IONOS, Name.com, Porkbun, and Cloudflare
-- Desktop shell using Electron with a secure preload bridge
-- Browser preview for UI work
-- Connection test IPC paths for the supported registrars
-- Unified dashboard, inventory, health, and audit surfaces
+Repository and package slug: `lfs-domain-management-aaha`
 
-## Run
+Current version: `0.1.0`
+
+## Project status
+
+This repository is an early public preview, not a finished domain-control product.
+
+Implemented:
+
+- Encrypted, passphrase-protected local profiles
+- Registrar credential fields and setup guidance
+- Electron IPC paths for connection tests and inventory sync
+- Domain inventory, connection status, audit history, and placeholder health views
+- Browser preview for renderer development
+
+Not yet implemented:
+
+- DNS, nameserver, renewal, forwarding, or other registrar write operations
+- Live SSL, MX, SPF, DKIM, or DMARC health checks
+- Editing or deleting saved registrar connections through the UI
+- Profile export, import, backup, recovery, or operating-system keychain storage
+- Local alerts and sync-on-unlock behavior represented by the current settings model
+- Packaged desktop installers or supported release artifacts
+- Automated integration tests against registrar APIs
+
+The registrar capability matrix describes provider capabilities; it does not mean every capability is implemented in this application.
+
+Known behavior needing repair:
+
+- Some failed connection-test or sync results can still appear in success-styled notices.
+- An unknown auto-renew value is currently displayed as “Off,” and already-expired domains are omitted from the “Expiring” count.
+- The current DNS health value reflects inventory metadata rather than a complete DNS test; other health categories remain unknown.
+- Registrar requests do not yet have application-level timeout or cancellation handling.
+- The production Electron asset path and an installable packaged build have not been release-validated.
+- Collapsed navigation and data-table semantics need an accessibility review.
+
+## Local-first boundary
+
+Encrypted profile vaults are persisted locally. Credentials, inventory, settings, and audit events inside a vault are encrypted with Web Crypto using PBKDF2-SHA-256 and AES-GCM. The profile name, timestamps, encrypted-vault envelope, salt, and IV remain visible to the local application environment.
+
+“Local-first” does not mean offline-only. User-initiated connection tests and sync operations contact the selected registrar. The Namecheap public-IP helper contacts `api.ipify.org`. The project contains no application telemetry or analytics implementation.
+
+See [PRIVACY.md](PRIVACY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact trust and network boundaries.
+
+## Run locally
+
+Requirements:
+
+- Node.js 22
+- npm
+
+Install the locked dependencies and start the browser preview:
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
-Open the browser preview at:
+Open `http://127.0.0.1:5173`.
 
-```text
-http://127.0.0.1:5173
-```
-
-Run the desktop shell:
+Start the Electron development shell:
 
 ```bash
 npm run desktop
 ```
+
+Live credential tests and registrar sync require the Electron shell. The browser preview intentionally returns a message explaining that those operations are unavailable.
 
 ## Verify
 
 ```bash
 npm run lint
 npm run build
+npm audit --omit=dev --audit-level=high
 ```
 
-## Storage Model
+The GitHub Actions workflow runs the same checks after a clean `npm ci`. There is not yet an automated test suite. The production-only audit currently passes. The full development dependency tree still reports high and critical advisories in transitive build tooling; that is a release blocker even though those packages are not shipped renderer dependencies.
 
-Profiles are stored locally in the app environment. Each profile vault is encrypted with Web Crypto using PBKDF2-SHA-256 and AES-GCM before it is persisted. Passphrases stay in memory only while the profile is unlocked.
+## Local profile compatibility
 
-The first storage driver uses browser-local storage so the same encrypted vault works in both browser preview and Electron. The domain, audit, and connection models are isolated so a SQLite driver can replace the storage backend without rewriting the UI.
+Version `0.1.0` uses the canonical storage key:
 
-## Registrar Notes
+```text
+lfs-domain-management-aaha:profiles:v1
+```
 
-- Namecheap requires API access and a whitelisted public IPv4 address.
-- IONOS uses an IONOS Developer API key prefix plus key secret as `key_prefix.key_secret`.
-- Name.com uses username plus API token and supports production or sandbox. If 2FA is enabled, enable Name.com API access under Security Settings. Sandbox uses a separate token and `-test` username.
-- Porkbun uses an API key and secret API key.
-- Cloudflare uses a user API token. For this app, grant Zone Read plus DNS Read/Edit for the zones you want managed. Account ID is not required for token verification or zone listing.
+On first access, the application checks the former `domain-desk:profiles:v1` key when the canonical key is absent. Valid legacy encrypted profile records are copied byte-for-byte to the canonical key. The old key is retained as a rollback path, so the branding change does not intentionally orphan existing encrypted profiles.
 
-## API Setup Shortcuts
+Browser preview, Electron development, and a future packaged Electron build can have different browser-storage origins. A profile stored in one environment should not be assumed to exist in another.
 
-- Cloudflare: My Profile > API Tokens > Create Token > grant Zone Read and DNS Read/Edit > copy token secret.
-- IONOS: open IONOS Developer API docs > create API credentials > copy key prefix and secret.
-- Namecheap: Profile > Tools > Namecheap API Access > enable API > copy key > whitelist public IPv4.
-- Name.com: Account Settings > Security > API Tokens > create token; enable Name.com API access if 2FA is on.
-- Porkbun: Account > API Access > create key > copy API key and secret > enable API Access per domain.
+## Registrar notes
 
-## Sync
+- **Cloudflare:** user API token; Zone Read and the minimum necessary DNS permissions for selected zones.
+- **IONOS:** Developer API key prefix and secret sent as `key_prefix.key_secret`.
+- **Namecheap:** enabled API access, API key, username, and whitelisted public IPv4 address.
+- **Name.com:** username and API token; production and sandbox use separate tokens, and sandbox usernames use `-test`.
+- **Porkbun:** API key and secret API key, with API access enabled for each intended domain.
 
-The Sync registrars button runs in the Electron desktop shell, calls each saved registrar connection, and updates the encrypted local domain inventory. If one connection fails, domains from that failed connection are preserved and the connection gets an error status while successful connections still update.
+Use least-privilege credentials wherever the provider supports them. Do not place real credentials in issues, pull requests, screenshots, test fixtures, or logs.
 
-## Health
+## Repository layout
 
-Health is a separate view from Domains. Domains is the inventory table. Health summarizes DNS, SSL, mail, and security status by domain. The current implementation shows synced status and placeholders; live SSL/MX/SPF/DKIM/DMARC checks are the next health-check layer.
+```text
+electron/             Electron main process and preload bridge
+src/                  React renderer, encrypted profile store, and registrar models
+src/registrars/       Registrar catalog and runtime bridge calls
+public/               Static renderer assets
+docs/                 Architecture and AAHA Local-First Series documentation
+.github/workflows/    Continuous-integration checks
+```
 
-## GitHub Prep
+## Project documents
 
-This folder is not initialized as a Git repository yet. To publish it, add this folder in GitHub Desktop and choose Create Repository, or run `git init` from this directory first.
+- [Architecture](docs/ARCHITECTURE.md)
+- [AAHA Local-First Series](docs/LOCAL_FIRST_SERIES.md)
+- [Privacy](PRIVACY.md)
+- [Security](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+- [Changelog](CHANGELOG.md)
+- [Notices](NOTICE.md)
 
-Live credential tests run through the Electron main process so the renderer does not own cross-origin registrar API calls.
+## Ownership and license
+
+Local-First Domain Management is an AAHA Local-First Series project. The project is proprietary and all rights are reserved by Adam And His Agents (AAHA). Public source visibility supports transparency and review; it does not make the project open source or grant reuse, modification, or redistribution rights. See [LICENSE](LICENSE).
+
+Copyright © 2026 Adam And His Agents (AAHA).
