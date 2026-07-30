@@ -58,7 +58,7 @@ Linux x64:
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf Local-First-Domain-Management-v0.1.0-beta.1-Linux-x64.tar.gz
-./Local-First\ Domain\ Management-linux-x64/lfs-domain-management-aaha
+./Local-First-Domain-Management-linux-x64/lfs-domain-management-aaha
 ```
 
 Windows x64 PowerShell:
@@ -67,7 +67,7 @@ Windows x64 PowerShell:
 (Get-FileHash .\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
 Get-Content .\SHA256SUMS
 Expand-Archive .\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64.zip
-& ".\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64\Local-First Domain Management-win32-x64\lfs-domain-management-aaha.exe"
+& ".\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64\Local-First-Domain-Management-win32-x64\lfs-domain-management-aaha.exe"
 ```
 
 The hash printed for the archive must match `SHA256SUMS`. These builds are not code-signed, so the operating system may show an unknown-publisher warning. The bundles do not auto-update.

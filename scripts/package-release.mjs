@@ -12,10 +12,11 @@ const electronPackageJson = JSON.parse(
 const platform = process.env.BUILD_PLATFORM || process.platform
 const arch = process.env.BUILD_ARCH || process.arch
 const iconExtension = platform === 'win32' ? 'ico' : 'png'
+const bundleName = 'Local-First-Domain-Management'
 
 const outputPaths = await packager({
   dir: projectDirectory,
-  name: packageJson.productName,
+  name: bundleName,
   out: path.join(projectDirectory, 'out'),
   platform,
   arch,
