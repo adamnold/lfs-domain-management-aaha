@@ -49,6 +49,14 @@ jobs:
         shell: bash
         run: |
           smoke_dir="$(mktemp -d)"
+          sandbox_binary="./out/Local-First Domain Management-linux-x64/chrome-sandbox"
+          restore_sandbox_permissions() {
+            sudo chown "$(id -u):$(id -g)" "$sandbox_binary"
+            sudo chmod 0755 "$sandbox_binary"
+          }
+          trap restore_sandbox_permissions EXIT
+          sudo chown root:root "$sandbox_binary"
+          sudo chmod 4755 "$sandbox_binary"
           LFS_DOMAIN_SMOKE_USER_DATA="$smoke_dir" xvfb-run -a "./out/Local-First Domain Management-linux-x64/lfs-domain-management-aaha" --smoke-test
 
       - name: Smoke-test Windows bundle
