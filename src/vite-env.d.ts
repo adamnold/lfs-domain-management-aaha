@@ -4,7 +4,7 @@ import type { ConnectionTestResult, DomainSyncResult, RegistrarConnection, Regis
 
 declare global {
   interface Window {
-    domainDesk?: {
+    localFirstDomainManagement?: {
       getRuntimeMode: () => Promise<RuntimeMode>
       getPublicIp: () => Promise<{ ip: string }>
       testConnection: (request: {

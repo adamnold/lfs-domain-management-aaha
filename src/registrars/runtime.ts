@@ -1,15 +1,15 @@
 import type { ConnectionTestResult, DomainSyncResult, RegistrarConnection, RuntimeMode } from '../types'
 
 export async function getRuntimeMode(): Promise<RuntimeMode> {
-  if (window.domainDesk) {
-    return window.domainDesk.getRuntimeMode()
+  if (window.localFirstDomainManagement) {
+    return window.localFirstDomainManagement.getRuntimeMode()
   }
   return { shell: 'browser' }
 }
 
 export async function getPublicIp(): Promise<string> {
-  if (window.domainDesk) {
-    const result = await window.domainDesk.getPublicIp()
+  if (window.localFirstDomainManagement) {
+    const result = await window.localFirstDomainManagement.getPublicIp()
     return result.ip
   }
 
@@ -21,7 +21,7 @@ export async function getPublicIp(): Promise<string> {
 export async function testRegistrarConnection(
   connection: RegistrarConnection,
 ): Promise<ConnectionTestResult> {
-  if (!window.domainDesk) {
+  if (!window.localFirstDomainManagement) {
     return {
       ok: false,
       checkedAt: new Date().toISOString(),
@@ -29,7 +29,7 @@ export async function testRegistrarConnection(
     }
   }
 
-  return window.domainDesk.testConnection({
+  return window.localFirstDomainManagement.testConnection({
     registrar: connection.registrar,
     credentials: connection.credentials,
   })
@@ -38,7 +38,7 @@ export async function testRegistrarConnection(
 export async function syncRegistrarDomains(
   connections: RegistrarConnection[],
 ): Promise<DomainSyncResult> {
-  if (!window.domainDesk) {
+  if (!window.localFirstDomainManagement) {
     const checkedAt = new Date().toISOString()
     return {
       checkedAt,
@@ -55,5 +55,5 @@ export async function syncRegistrarDomains(
     }
   }
 
-  return window.domainDesk.syncDomains(connections)
+  return window.localFirstDomainManagement.syncDomains(connections)
 }

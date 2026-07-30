@@ -1,7 +1,8 @@
 import type { ProfileRecord, ProfileVaultData } from '../types'
 import { createEmptyVaultData, decryptVault, encryptVault } from './cryptoVault'
 
-const PROFILES_KEY = 'domain-desk:profiles:v1'
+const PROFILES_KEY = 'lfs-domain-management-aaha:profiles:v1'
+const LEGACY_PROFILES_KEY = 'domain-desk:profiles:v1'
 
 export type ProfileSession = {
   profile: ProfileRecord
@@ -11,15 +12,35 @@ export type ProfileSession = {
 
 export function loadProfiles(): ProfileRecord[] {
   const raw = localStorage.getItem(PROFILES_KEY)
-  if (!raw) {
+  if (raw) {
+    const profiles = parseProfiles(raw)
+    if (profiles) {
+      return profiles
+    }
+  }
+
+  const legacyRaw = localStorage.getItem(LEGACY_PROFILES_KEY)
+  if (!legacyRaw) {
     return []
   }
 
-  try {
-    return JSON.parse(raw) as ProfileRecord[]
-  } catch {
+  const profiles = parseProfiles(legacyRaw)
+  if (!profiles) {
     return []
   }
+
+  // Preserve the legacy value and copy its encrypted records byte-for-byte to
+  // the AAHA key. Keeping the old key provides a rollback path for prior builds.
+  if (!raw) {
+    try {
+      localStorage.setItem(PROFILES_KEY, legacyRaw)
+    } catch {
+      // If the copy fails (for example, storage quota), continue using the
+      // successfully read legacy records for this session.
+    }
+  }
+
+  return profiles
 }
 
 export async function createProfile(name: string, passphrase: string): Promise<ProfileSession> {
@@ -71,4 +92,13 @@ export function deleteProfile(profileId: string): void {
 
 function saveProfiles(profiles: ProfileRecord[]): void {
   localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles))
+}
+
+function parseProfiles(raw: string): ProfileRecord[] | null {
+  try {
+    const profiles = JSON.parse(raw) as unknown
+    return Array.isArray(profiles) ? (profiles as ProfileRecord[]) : null
+  } catch {
+    return null
+  }
 }

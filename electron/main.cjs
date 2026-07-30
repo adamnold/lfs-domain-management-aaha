@@ -3,13 +3,15 @@ const path = require('node:path')
 
 const isDev = !app.isPackaged
 
+app.setName('Local-First Domain Management')
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1320,
     height: 860,
     minWidth: 1080,
     minHeight: 720,
-    title: 'Local First Domain Desk',
+    title: 'Local-First Domain Management — AAHA Local-First Series',
     backgroundColor: '#f7f8fb',
     webPreferences: {
       contextIsolation: true,
