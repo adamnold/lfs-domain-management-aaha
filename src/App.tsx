@@ -16,6 +16,14 @@ import {
 import './App.css'
 import { createAuditEvent } from './lib/audit'
 import {
+  autoRenewLabel,
+  connectionNoticeTone,
+  formatDateSafe,
+  isExpiredOrExpiringSoon,
+  syncNoticeTone,
+  type NoticeTone,
+} from './lib/domainPresentation'
+import {
   createProfile,
   loadProfiles,
   saveProfileSession,
@@ -44,7 +52,7 @@ import type {
 type ViewId = 'overview' | 'connections' | 'domains' | 'health' | 'audit'
 
 type Notice = {
-  tone: 'neutral' | 'success' | 'error'
+  tone: NoticeTone
   message: string
 }
 
@@ -88,7 +96,7 @@ function App() {
 
   async function persistData(
     updater: (data: ProfileVaultData) => ProfileVaultData,
-    successMessage?: string,
+    nextNotice?: Notice,
   ) {
     if (!session) {
       return
@@ -99,8 +107,8 @@ function App() {
     })
     setSession(nextSession)
     setProfiles(loadProfiles())
-    if (successMessage) {
-      setNotice({ tone: 'success', message: successMessage })
+    if (nextNotice) {
+      setNotice(nextNotice)
     }
   }
 
@@ -117,7 +125,9 @@ function App() {
 
   const data = session.data
   const activeProfileName = session.profile.name
-  const expiringSoon = data.domains.filter((domain) => isExpiringSoon(domain, data.settings.expiryWarningDays))
+  const expiringSoon = data.domains.filter((domain) =>
+    isExpiredOrExpiringSoon(domain.expiresAt, data.settings.expiryWarningDays),
+  )
   const unhealthy = data.domains.filter((domain) =>
     Object.values(domain.health).some((status) => status === 'warning' || status === 'error'),
   )
@@ -136,38 +146,45 @@ function App() {
           ...current.audit,
         ],
       }),
-      `${connection.label} saved locally.`,
+      { tone: 'success', message: `${connection.label} saved locally.` },
     )
   }
 
   async function testConnection(connection: RegistrarConnection) {
-    const result = await testRegistrarConnection(connection)
-    const status = connectionStatusFromResult(result.ok, result.message)
-    await persistData(
-      (current) => ({
-        ...current,
-        connections: current.connections.map((candidate) =>
-          candidate.id === connection.id
-            ? {
-                ...candidate,
-                status,
-                statusMessage: result.message,
-                lastCheckedAt: result.checkedAt,
-                updatedAt: result.checkedAt,
-              }
-            : candidate,
-        ),
-        audit: [
-          createAuditEvent(
-            'connection.tested',
-            connection.label,
-            `${getRegistrar(connection.registrar).name}: ${result.message}`,
+    try {
+      const result = await testRegistrarConnection(connection)
+      const status = connectionStatusFromResult(result.ok, result.message)
+      await persistData(
+        (current) => ({
+          ...current,
+          connections: current.connections.map((candidate) =>
+            candidate.id === connection.id
+              ? {
+                  ...candidate,
+                  status,
+                  statusMessage: result.message,
+                  lastCheckedAt: result.checkedAt,
+                  updatedAt: result.checkedAt,
+                }
+              : candidate,
           ),
-          ...current.audit,
-        ],
-      }),
-      result.message,
-    )
+          audit: [
+            createAuditEvent(
+              'connection.tested',
+              connection.label,
+              `${getRegistrar(connection.registrar).name}: ${result.message}`,
+            ),
+            ...current.audit,
+          ],
+        }),
+        { tone: connectionNoticeTone(result.ok, result.message), message: result.message },
+      )
+    } catch (caught) {
+      setNotice({
+        tone: 'error',
+        message: caught instanceof Error ? caught.message : 'Connection test failed.',
+      })
+    }
   }
 
   async function syncAll() {
@@ -181,7 +198,7 @@ function App() {
       const syncResult = await syncRegistrarDomains(data.connections)
       await persistData(
         (current) => applySyncResult(current, syncResult, activeProfileName),
-        syncSummary(syncResult),
+        { tone: syncNoticeTone(syncResult), message: syncSummary(syncResult) },
       )
       setView('domains')
     } catch (caught) {
@@ -218,6 +235,7 @@ function App() {
                 key={item.id}
                 className={view === item.id ? 'nav-item active' : 'nav-item'}
                 onClick={() => setView(item.id)}
+                aria-current={view === item.id ? 'page' : undefined}
               >
                 <Icon size={18} aria-hidden="true" />
                 <span>{item.label}</span>
@@ -458,7 +476,7 @@ function Overview({
       <div className="metric-grid">
         <Metric label="Registrars" value={connections.length} detail={`${healthyConnections} healthy`} />
         <Metric label="Domains" value={domains.length} detail="Synced locally" />
-        <Metric label="Expiring" value={expiringSoon} detail="Within alert window" />
+        <Metric label="Due Soon" value={expiringSoon} detail="Expired or within alert window" />
         <Metric label="Health Flags" value={unhealthy} detail="DNS, SSL, mail, security" />
       </div>
 
@@ -685,21 +703,21 @@ function Domains({
           }
         />
       ) : (
-        <div className="domain-table" role="table">
+        <div className="domain-table" role="table" aria-label="Domain inventory">
           <div className="table-row header" role="row">
-            <span>Domain</span>
-            <span>Registrar</span>
-            <span>Expires</span>
-            <span>Auto-renew</span>
-            <span>Nameservers</span>
+            <span role="columnheader">Domain</span>
+            <span role="columnheader">Registrar</span>
+            <span role="columnheader">Expires</span>
+            <span role="columnheader">Auto-renew</span>
+            <span role="columnheader">Nameservers</span>
           </div>
           {domains.map((domain) => (
             <div className="table-row" role="row" key={domain.id}>
-              <strong>{domain.name}</strong>
-              <span>{getRegistrar(domain.registrar).name}</span>
-              <span>{domain.expiresAt ? formatDate(domain.expiresAt) : 'Unknown'}</span>
-              <span>{domain.autoRenew ? 'On' : 'Off'}</span>
-              <span>{domain.nameservers.join(', ') || 'Unknown'}</span>
+              <strong role="cell">{domain.name}</strong>
+              <span role="cell">{getRegistrar(domain.registrar).name}</span>
+              <span role="cell">{domain.expiresAt ? formatDateSafe(domain.expiresAt) : 'Unknown'}</span>
+              <span role="cell">{autoRenewLabel(domain.autoRenew)}</span>
+              <span role="cell">{domain.nameservers.join(', ') || 'Unknown'}</span>
             </div>
           ))}
         </div>
@@ -734,21 +752,21 @@ function Health({ domains }: { domains: ManagedDomain[] }) {
         {domains.length === 0 ? (
           <EmptyState label="Health checks will populate after domain inventory sync." />
         ) : (
-          <div className="health-table" role="table">
+          <div className="health-table" role="table" aria-label="Domain health summary">
             <div className="health-row header" role="row">
-              <span>Domain</span>
-              <span>DNS</span>
-              <span>SSL</span>
-              <span>Mail</span>
-              <span>Security</span>
+              <span role="columnheader">Domain</span>
+              <span role="columnheader">DNS</span>
+              <span role="columnheader">SSL</span>
+              <span role="columnheader">Mail</span>
+              <span role="columnheader">Security</span>
             </div>
             {domains.map((domain) => (
               <div className="health-row" role="row" key={domain.id}>
-                <strong>{domain.name}</strong>
-                <HealthPill status={domain.health.dns} />
-                <HealthPill status={domain.health.ssl} />
-                <HealthPill status={domain.health.mail} />
-                <HealthPill status={domain.health.security} />
+                <strong role="cell">{domain.name}</strong>
+                <span role="cell"><HealthPill status={domain.health.dns} /></span>
+                <span role="cell"><HealthPill status={domain.health.ssl} /></span>
+                <span role="cell"><HealthPill status={domain.health.mail} /></span>
+                <span role="cell"><HealthPill status={domain.health.security} /></span>
               </div>
             ))}
           </div>
@@ -799,16 +817,16 @@ function RegistrarComparison() {
         <h2>Registrar Capability Matrix</h2>
         <span>{registrarCatalog.length} providers</span>
       </div>
-      <div className="comparison-table" role="table">
+      <div className="comparison-table" role="table" aria-label="Registrar capability comparison">
         <div className="comparison-row header" role="row">
-          <span>Registrar</span>
+          <span role="columnheader">Registrar</span>
           {capabilities.map((capability) => (
-            <span key={capability}>{capabilityLabel(capability)}</span>
+            <span role="columnheader" key={capability}>{capabilityLabel(capability)}</span>
           ))}
         </div>
         {registrarCatalog.map((registrar) => (
           <div className="comparison-row" role="row" key={registrar.id}>
-            <strong>
+            <strong role="cell">
               <a href={registrar.docsUrl} target="_blank" rel="noreferrer">
                 {registrar.name}
               </a>
@@ -816,6 +834,7 @@ function RegistrarComparison() {
             {capabilities.map((capability) => (
               <span
                 key={capability}
+                role="cell"
                 className={registrar.capabilities.includes(capability) ? 'capability yes' : 'capability no'}
                 aria-label={`${registrar.name} ${capabilityLabel(capability)} ${
                   registrar.capabilities.includes(capability) ? 'supported' : 'not supported'
@@ -848,7 +867,13 @@ function Metric({ label, value, detail }: { label: string; value: number; detail
 function NoticeBanner({ notice }: { notice: Notice }) {
   return (
     <div className={`notice ${notice.tone}`} role="status">
-      {notice.tone === 'error' ? <AlertTriangle size={17} aria-hidden="true" /> : <ShieldCheck size={17} aria-hidden="true" />}
+      {notice.tone === 'error' ? (
+        <AlertTriangle size={17} aria-hidden="true" />
+      ) : notice.tone === 'success' ? (
+        <ShieldCheck size={17} aria-hidden="true" />
+      ) : (
+        <Activity size={17} aria-hidden="true" />
+      )}
       <span>{notice.message}</span>
     </div>
   )
@@ -978,16 +1003,6 @@ function syncSummary(syncResult: DomainSyncResult): string {
   return `Synced ${domains} domain(s) from ${successful} connection(s); ${failed} connection(s) need attention.`
 }
 
-function isExpiringSoon(domain: ManagedDomain, warningDays: number): boolean {
-  if (!domain.expiresAt) {
-    return false
-  }
-  const expiresAt = new Date(domain.expiresAt).getTime()
-  const now = Date.now()
-  const warningWindow = warningDays * 24 * 60 * 60 * 1000
-  return expiresAt > now && expiresAt - now <= warningWindow
-}
-
 function countHealth(domains: ManagedDomain[], key: keyof ManagedDomain['health']) {
   return domains.reduce(
     (summary, domain) => {
@@ -1001,10 +1016,6 @@ function countHealth(domains: ManagedDomain[], key: keyof ManagedDomain['health'
     },
     { ok: 0, flagged: 0 },
   )
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(value))
 }
 
 function formatDateTime(value: string): string {

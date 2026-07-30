@@ -10,7 +10,7 @@ The project is proprietary and all rights are reserved. Public visibility of thi
 
 ## Third-party software
 
-This project depends on separately licensed packages including Electron, React, Vite, TypeScript, Lucide, ESLint, and their transitive dependencies. Each dependency remains subject to its own license and notices. Consult `package-lock.json` and the installed package metadata for the dependency set associated with a build. The project's proprietary notice does not replace or restrict those third-party terms.
+This project depends on separately licensed packages including Electron, Electron Packager, React, Vite, TypeScript, Lucide, ESLint, and their transitive dependencies. Each dependency remains subject to its own license and notices. Consult `package-lock.json` and the installed package metadata for the dependency set associated with a build. The project's proprietary notice does not replace or restrict those third-party terms.
 
 ## Third-party services and trademarks
 

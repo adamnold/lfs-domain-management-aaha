@@ -6,11 +6,11 @@ Local-First Domain Management is an early desktop application for keeping encryp
 
 Repository and package slug: `lfs-domain-management-aaha`
 
-Current version: `0.1.0`
+Current version: `0.1.0-beta.1`
 
 ## Project status
 
-This repository is an early public preview, not a finished domain-control product.
+This repository is a public read-only inventory beta, not a finished domain-control product.
 
 Implemented:
 
@@ -19,6 +19,8 @@ Implemented:
 - Electron IPC paths for connection tests and inventory sync
 - Domain inventory, connection status, audit history, and placeholder health views
 - Browser preview for renderer development
+- Portable Linux x64 and Windows x64 release bundles
+- Packaged-startup smoke tests and zero-advisory locked npm dependencies
 
 Not yet implemented:
 
@@ -27,19 +29,17 @@ Not yet implemented:
 - Editing or deleting saved registrar connections through the UI
 - Profile export, import, backup, recovery, or operating-system keychain storage
 - Local alerts and sync-on-unlock behavior represented by the current settings model
-- Packaged desktop installers or supported release artifacts
 - Automated integration tests against registrar APIs
 
 The registrar capability matrix describes provider capabilities; it does not mean every capability is implemented in this application.
 
-Known behavior needing repair:
+Known limitations:
 
-- Some failed connection-test or sync results can still appear in success-styled notices.
-- An unknown auto-renew value is currently displayed as “Off,” and already-expired domains are omitted from the “Expiring” count.
+- Release bundles are portable and unsigned; there is no installer, code signing, or automatic updater.
 - The current DNS health value reflects inventory metadata rather than a complete DNS test; other health categories remain unknown.
-- Registrar requests do not yet have application-level timeout or cancellation handling.
-- The production Electron asset path and an installable packaged build have not been release-validated.
-- Collapsed navigation and data-table semantics need an accessibility review.
+- Live registrar acceptance is not automated and requires the user's own least-privilege test credentials.
+- Profiles have no export, recovery, or keychain integration and can be lost with application data or the passphrase.
+- Collapsed navigation and responsive data-table behavior still need a broader accessibility review.
 
 ## Local-first boundary
 
@@ -48,6 +48,29 @@ Encrypted profile vaults are persisted locally. Credentials, inventory, settings
 “Local-first” does not mean offline-only. User-initiated connection tests and sync operations contact the selected registrar. The Namecheap public-IP helper contacts `api.ipify.org`. The project contains no application telemetry or analytics implementation.
 
 See [PRIVACY.md](PRIVACY.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the exact trust and network boundaries.
+
+## Install the packaged beta
+
+Download the Linux x64 or Windows x64 portable bundle and `SHA256SUMS` from the GitHub `v0.1.0-beta.1` prerelease. Verify the archive before opening it.
+
+Linux x64:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf Local-First-Domain-Management-v0.1.0-beta.1-Linux-x64.tar.gz
+./Local-First\ Domain\ Management-linux-x64/lfs-domain-management-aaha
+```
+
+Windows x64 PowerShell:
+
+```powershell
+(Get-FileHash .\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+Get-Content .\SHA256SUMS
+Expand-Archive .\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64.zip
+& ".\Local-First-Domain-Management-v0.1.0-beta.1-Windows-x64\Local-First Domain Management-win32-x64\lfs-domain-management-aaha.exe"
+```
+
+The hash printed for the archive must match `SHA256SUMS`. These builds are not code-signed, so the operating system may show an unknown-publisher warning. The bundles do not auto-update.
 
 ## Run locally
 
@@ -76,16 +99,29 @@ Live credential tests and registrar sync require the Electron shell. The browser
 ## Verify
 
 ```bash
+npm test
 npm run lint
 npm run build
-npm audit --omit=dev --audit-level=high
+npm audit --audit-level=high
 ```
 
-The GitHub Actions workflow runs the same checks after a clean `npm ci`. There is not yet an automated test suite. The production-only audit currently passes. The full development dependency tree still reports high and critical advisories in transitive build tooling; that is a release blocker even though those packages are not shipped renderer dependencies.
+The GitHub Actions workflow runs the same checks after a clean `npm ci`. The locked production and development dependency tree passes the high-severity audit. Tests use synthetic state and do not contact registrar APIs.
+
+Build a portable bundle for the current platform and architecture:
+
+```bash
+npm run package
+```
+
+Run the packaged renderer smoke gate against an empty temporary profile directory:
+
+```bash
+LFS_DOMAIN_SMOKE_USER_DATA="$(mktemp -d)" npm run smoke
+```
 
 ## Local profile compatibility
 
-Version `0.1.0` uses the canonical storage key:
+Version `0.1.0-beta.1` uses the canonical storage key:
 
 ```text
 lfs-domain-management-aaha:profiles:v1
@@ -93,7 +129,7 @@ lfs-domain-management-aaha:profiles:v1
 
 On first access, the application checks the former `domain-desk:profiles:v1` key when the canonical key is absent. Valid legacy encrypted profile records are copied byte-for-byte to the canonical key. The old key is retained as a rollback path, so the branding change does not intentionally orphan existing encrypted profiles.
 
-Browser preview, Electron development, and a future packaged Electron build can have different browser-storage origins. A profile stored in one environment should not be assumed to exist in another.
+Browser preview, Electron development, and the packaged Electron build have different browser-storage origins. A profile stored in one environment should not be assumed to exist in another.
 
 ## Registrar notes
 
@@ -112,8 +148,11 @@ electron/             Electron main process and preload bridge
 src/                  React renderer, encrypted profile store, and registrar models
 src/registrars/       Registrar catalog and runtime bridge calls
 public/               Static renderer assets
+assets/               Source and packaged application icons
+scripts/              Portable release-bundle packaging
+tests/                Synthetic unit and timeout tests
 docs/                 Architecture and AAHA Local-First Series documentation
-.github/workflows/    Continuous-integration checks
+.github/workflows/    Continuous-integration and release-candidate checks
 ```
 
 ## Project documents

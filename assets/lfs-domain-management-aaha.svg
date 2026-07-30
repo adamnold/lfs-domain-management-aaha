@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Local-First Domain Management globe">
+  <defs>
+    <linearGradient id="globe" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#36b7b4"/>
+      <stop offset="1" stop-color="#2f80ed"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#0b1f33"/>
+  <circle cx="256" cy="256" r="158" fill="url(#globe)" stroke="#eaf7ff" stroke-width="18"/>
+  <path d="M98 256h316M127 177h258M127 335h258M256 98c-57 48-86 101-86 158s29 110 86 158M256 98c57 48 86 101 86 158s-29 110-86 158" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="256" cy="256" r="18" fill="#0b1f33" stroke="#fff" stroke-width="8"/>
+</svg>

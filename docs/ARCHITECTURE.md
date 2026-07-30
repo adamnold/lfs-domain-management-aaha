@@ -38,7 +38,7 @@ The capability metadata describes registrar APIs. It is not an application autho
 - `testConnection(request)`
 - `syncDomains(connections)`
 
-`electron/main.cjs` implements their IPC handlers and the five current registrar adapters. Context isolation is enabled and renderer Node integration is disabled. The current pre-release implementation has not yet completed a broader Electron hardening review.
+`electron/main.cjs` implements their IPC handlers and the five current registrar adapters. Context isolation and renderer sandboxing are enabled, renderer Node integration is disabled, permissions default to denied, navigation is limited to the packaged renderer, and approved provider documentation links open in the system browser. IPC handlers verify that calls came from the application renderer. A broader independent security review has not been completed.
 
 ## Local vault
 
@@ -81,14 +81,18 @@ The current adapters support connection tests and inventory reads for:
 
 They do not implement record editing, nameserver changes, renewal changes, registration, transfer, or deletion. Cloudflare and IONOS zone inventory should not be interpreted as proof that the account is the domain registrar.
 
+Each outbound request has a 30-second application timeout. Sync still runs saved connections sequentially and preserves inventory from a connection that fails while applying successful results from other connections.
+
 ## Build paths
 
 - `npm run dev` starts the Vite browser preview on loopback.
 - `npm run desktop` starts Vite and the Electron development shell.
 - `npm run build` type-checks and builds the renderer.
+- `npm run package` builds a portable bundle for the current platform and architecture.
+- `npm run smoke` launches the production renderer against an explicitly supplied temporary user-data path and verifies the page plus preload bridge.
 
-No supported packaging, signing, updater, installer, or release-artifact pipeline exists yet.
+Release-candidate automation builds and smoke-tests portable Linux x64 and Windows x64 bundles. There is no code signing, installer, or automatic updater.
 
 ## Future design considerations
 
-Possible future work includes a validated data schema, transactional application-owned storage, backup/export and recovery paths, finer IPC validation, request cancellation, explicit health checks, and packaging. These are design considerations, not commitments or implemented behavior.
+Possible future work includes a validated data schema, transactional application-owned storage, backup/export and recovery paths, request cancellation, explicit health checks, signed installers, and automatic updates. These are design considerations, not commitments or implemented behavior.

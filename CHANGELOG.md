@@ -4,7 +4,7 @@ All notable changes to Local-First Domain Management are documented here.
 
 The project follows [Semantic Versioning](https://semver.org/) once a version is published. Until the first supported release, interfaces and local data models may change with a documented migration path.
 
-## [0.1.0] - Unreleased
+## [0.1.0-beta.1] - 2026-07-30
 
 ### Added
 
@@ -12,6 +12,9 @@ The project follows [Semantic Versioning](https://semver.org/) once a version is
 - Local-First Series identity and naming documentation.
 - Public privacy, security, contribution, architecture, proprietary notice, and license documents.
 - GitHub Actions checks for lint and renderer build.
+- Portable Linux x64 and Windows x64 release bundles with packaged-startup smoke checks.
+- Application icons and reproducible release-candidate packaging.
+- Automated tests for request timeout and domain-status presentation behavior.
 
 ### Changed
 
@@ -20,10 +23,22 @@ The project follows [Semantic Versioning](https://semver.org/) once a version is
 - Internal renderer/preload bridge name to `localFirstDomainManagement`.
 - Package version from `0.0.0` to `0.1.0`.
 - Canonical profile storage key to `lfs-domain-management-aaha:profiles:v1`, with non-destructive fallback and copy-forward from `domain-desk:profiles:v1`.
+- Registrar requests now fail after a 30-second application timeout instead of hanging indefinitely.
+- External documentation links open only approved HTTPS provider sites in the system browser.
+- Electron renderer sandboxing, navigation limits, permission denial, restrictive content policy, and IPC sender validation are enabled.
+
+### Fixed
+
+- Packaged renderer assets now use relative paths instead of opening a blank window.
+- Failed connection and sync results no longer use success-styled notices.
+- Unknown auto-renew state is shown as **Unknown** instead of **Off**.
+- Expired domains are included with domains inside the configured expiry-warning window.
+- Invalid stored expiry dates render as **Unknown** instead of throwing.
 
 ### Known limitations
 
 - The current registrar adapters test connections and read inventory; they do not perform registrar write operations.
 - Health fields beyond the current inventory-derived DNS indicator remain placeholders.
-- No packaged desktop installer or automated registrar integration suite is included.
+- Release bundles are portable and unsigned; there is no installer, code signing, or automatic updater.
+- No automated registrar integration suite is included; live acceptance still requires user-owned test credentials.
 - Several modeled settings and profile/connection lifecycle controls do not yet have working UI behavior.

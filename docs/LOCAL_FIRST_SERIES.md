@@ -40,4 +40,4 @@ Adam And His Agents, AAHA, the Local-First Series identity, and official product
 ## Series entries
 
 - **Local-First Antivirus** (`lfs-antivirus-aaha`) — local-first endpoint protection application.
-- **Local-First Domain Management** (`lfs-domain-management-aaha`) — encrypted local registrar profiles and cross-provider domain inventory; early public preview.
+- **Local-First Domain Management** (`lfs-domain-management-aaha`) — encrypted local registrar profiles and cross-provider domain inventory; public read-only beta.

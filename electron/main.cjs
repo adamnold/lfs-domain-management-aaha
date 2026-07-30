@@ -1,9 +1,30 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, shell } = require('electron')
 const path = require('node:path')
+const { fileURLToPath } = require('node:url')
+const { fetchWithTimeout } = require('./network.cjs')
 
-const isDev = !app.isPackaged
+const APP_ID = 'com.aaha.lfs-domain-management-aaha'
+const APP_INDEX_PATH = path.resolve(__dirname, '..', 'dist', 'index.html')
+const isSmokeTest = process.argv.includes('--smoke-test')
+const isDev = !app.isPackaged && !isSmokeTest
+const allowedExternalHosts = new Set([
+  'developers.cloudflare.com',
+  'developer.hosting.ionos.com',
+  'www.namecheap.com',
+  'docs.name.com',
+  'porkbun.com',
+])
 
 app.setName('Local-First Domain Management')
+app.setAppUserModelId(APP_ID)
+
+if (isSmokeTest) {
+  const smokeUserData = process.env.LFS_DOMAIN_SMOKE_USER_DATA
+  if (!smokeUserData) {
+    throw new Error('LFS_DOMAIN_SMOKE_USER_DATA must point to an empty temporary directory.')
+  }
+  app.setPath('userData', path.resolve(smokeUserData))
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -13,17 +34,108 @@ function createWindow() {
     minHeight: 720,
     title: 'Local-First Domain Management — AAHA Local-First Series',
     backgroundColor: '#f7f8fb',
+    show: !isSmokeTest,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   })
 
+  win.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false)
+  })
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedExternalUrl(url)) {
+      void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isTrustedAppUrl(url)) {
+      event.preventDefault()
+    }
+  })
+
+  if (isSmokeTest) {
+    configureSmokeTest(win)
+  }
+
   if (isDev) {
-    win.loadURL('http://127.0.0.1:5173')
+    void win.loadURL('http://127.0.0.1:5173')
   } else {
-    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))
+    void win.loadFile(APP_INDEX_PATH)
+  }
+}
+
+function configureSmokeTest(win) {
+  let finished = false
+  const timeout = setTimeout(() => finish(1, 'SMOKE_TEST_FAILED: renderer did not load within 15 seconds.'), 15_000)
+
+  function finish(code, message) {
+    if (finished) {
+      return
+    }
+    finished = true
+    clearTimeout(timeout)
+    const stream = code === 0 ? process.stdout : process.stderr
+    stream.write(`${message}\n`)
+    setImmediate(() => app.exit(code))
+  }
+
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, _url, isMainFrame) => {
+    if (isMainFrame) {
+      finish(1, `SMOKE_TEST_FAILED: renderer load error ${errorCode}: ${errorDescription}`)
+    }
+  })
+
+  win.webContents.once('did-finish-load', async () => {
+    try {
+      const state = await win.webContents.executeJavaScript(`({
+        title: document.title,
+        heading: document.querySelector('h1')?.textContent ?? '',
+        bridgeReady: typeof window.localFirstDomainManagement?.getRuntimeMode === 'function'
+      })`)
+      const valid =
+        state.title.includes('Local-First Domain Management') &&
+        state.heading.includes('Local-First Domain Management') &&
+        state.bridgeReady === true
+      finish(valid ? 0 : 1, valid ? 'SMOKE_TEST_OK' : `SMOKE_TEST_FAILED: ${JSON.stringify(state)}`)
+    } catch (error) {
+      finish(1, `SMOKE_TEST_FAILED: ${error instanceof Error ? error.message : 'unknown error'}`)
+    }
+  })
+}
+
+function isAllowedExternalUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl)
+    return url.protocol === 'https:' && allowedExternalHosts.has(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+function isTrustedAppUrl(rawUrl) {
+  if (isDev) {
+    return rawUrl === 'http://127.0.0.1:5173/' || rawUrl.startsWith('http://127.0.0.1:5173/#')
+  }
+
+  try {
+    const url = new URL(rawUrl)
+    return url.protocol === 'file:' && path.resolve(fileURLToPath(url)) === APP_INDEX_PATH
+  } catch {
+    return false
+  }
+}
+
+function assertTrustedIpcSender(event) {
+  const senderUrl = event.senderFrame?.url || event.sender.getURL()
+  if (!isTrustedAppUrl(senderUrl)) {
+    throw new Error('Rejected IPC request from an untrusted renderer.')
   }
 }
 
@@ -43,13 +155,17 @@ app.on('window-all-closed', () => {
   }
 })
 
-ipcMain.handle('runtime:getMode', () => ({
-  shell: 'electron',
-  packaged: app.isPackaged,
-}))
+ipcMain.handle('runtime:getMode', (event) => {
+  assertTrustedIpcSender(event)
+  return {
+    shell: 'electron',
+    packaged: app.isPackaged,
+  }
+})
 
-ipcMain.handle('registrar:getPublicIp', async () => {
-  const response = await fetch('https://api.ipify.org?format=json', {
+ipcMain.handle('registrar:getPublicIp', async (event) => {
+  assertTrustedIpcSender(event)
+  const response = await fetchWithTimeout('https://api.ipify.org?format=json', {
     headers: { accept: 'application/json' },
   })
   if (!response.ok) {
@@ -58,7 +174,8 @@ ipcMain.handle('registrar:getPublicIp', async () => {
   return response.json()
 })
 
-ipcMain.handle('registrar:testConnection', async (_event, request) => {
+ipcMain.handle('registrar:testConnection', async (event, request) => {
+  assertTrustedIpcSender(event)
   const checkedAt = new Date().toISOString()
 
   try {
@@ -89,7 +206,8 @@ ipcMain.handle('registrar:testConnection', async (_event, request) => {
   }
 })
 
-ipcMain.handle('registrar:syncDomains', async (_event, connections) => {
+ipcMain.handle('registrar:syncDomains', async (event, connections) => {
+  assertTrustedIpcSender(event)
   const checkedAt = new Date().toISOString()
   const domains = []
   const results = []
@@ -143,7 +261,7 @@ async function syncConnectionDomains(connection, checkedAt) {
 async function testPorkbun(credentials, checkedAt) {
   const apiKey = cleanCredential(credentials.apiKey)
   const secretApiKey = cleanCredential(credentials.secretApiKey)
-  const response = await fetch('https://api.porkbun.com/api/json/v3/ping', {
+  const response = await fetchWithTimeout('https://api.porkbun.com/api/json/v3/ping', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
@@ -171,7 +289,7 @@ async function testNameCom(credentials, checkedAt) {
       ? 'https://api.dev.name.com/core/v1'
       : 'https://api.name.com/core/v1'
   const auth = Buffer.from(`${username}:${apiToken}`).toString('base64')
-  const response = await fetch(`${baseUrl}/hello`, {
+  const response = await fetchWithTimeout(`${baseUrl}/hello`, {
     headers: {
       accept: 'application/json',
       authorization: `Basic ${auth}`,
@@ -197,7 +315,7 @@ async function testNamecheap(credentials, checkedAt) {
     ClientIp: cleanCredential(credentials.clientIp),
     Command: 'namecheap.users.getBalances',
   })
-  const response = await fetch(`https://api.namecheap.com/xml.response?${params.toString()}`, {
+  const response = await fetchWithTimeout(`https://api.namecheap.com/xml.response?${params.toString()}`, {
     headers: { accept: 'application/xml,text/xml,*/*' },
   })
   const text = await response.text()
@@ -214,7 +332,7 @@ async function testNamecheap(credentials, checkedAt) {
 
 async function testIonos(credentials, checkedAt) {
   const apiKey = buildIonosApiKey(credentials)
-  const response = await fetch('https://api.hosting.ionos.com/dns/v1/zones', {
+  const response = await fetchWithTimeout('https://api.hosting.ionos.com/dns/v1/zones', {
     headers: {
       accept: 'application/json',
       'x-api-key': apiKey,
@@ -233,7 +351,7 @@ async function testIonos(credentials, checkedAt) {
 
 async function testCloudflare(credentials, checkedAt) {
   const apiToken = cleanCloudflareToken(credentials.apiToken)
-  const verifyResponse = await fetch('https://api.cloudflare.com/client/v4/user/tokens/verify', {
+  const verifyResponse = await fetchWithTimeout('https://api.cloudflare.com/client/v4/user/tokens/verify', {
     headers: {
       accept: 'application/json',
       authorization: `Bearer ${apiToken}`,
@@ -249,7 +367,7 @@ async function testCloudflare(credentials, checkedAt) {
     }
   }
 
-  const zonesResponse = await fetch('https://api.cloudflare.com/client/v4/zones?per_page=5', {
+  const zonesResponse = await fetchWithTimeout('https://api.cloudflare.com/client/v4/zones?per_page=5', {
     headers: {
       accept: 'application/json',
       authorization: `Bearer ${apiToken}`,
@@ -276,7 +394,7 @@ async function syncPorkbunDomains(connection, checkedAt) {
   let start = 0
 
   while (true) {
-    const response = await fetch('https://api.porkbun.com/api/json/v3/domain/listAll', {
+    const response = await fetchWithTimeout('https://api.porkbun.com/api/json/v3/domain/listAll', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
@@ -325,7 +443,7 @@ async function syncNameComDomains(connection, checkedAt) {
   let page = 1
 
   while (true) {
-    const response = await fetch(`${baseUrl}/domains?perPage=1000&page=${page}`, {
+    const response = await fetchWithTimeout(`${baseUrl}/domains?perPage=1000&page=${page}`, {
       headers: {
         accept: 'application/json',
         authorization: `Basic ${auth}`,
@@ -374,7 +492,7 @@ async function syncNamecheapDomains(connection, checkedAt) {
       Page: String(page),
       PageSize: '100',
     })
-    const response = await fetch(`https://api.namecheap.com/xml.response?${params.toString()}`, {
+    const response = await fetchWithTimeout(`https://api.namecheap.com/xml.response?${params.toString()}`, {
       headers: { accept: 'application/xml,text/xml,*/*' },
     })
     const text = await response.text()
@@ -405,7 +523,7 @@ async function syncNamecheapDomains(connection, checkedAt) {
 }
 
 async function syncIonosDomains(connection, checkedAt) {
-  const response = await fetch('https://api.hosting.ionos.com/dns/v1/zones?limit=1000', {
+  const response = await fetchWithTimeout('https://api.hosting.ionos.com/dns/v1/zones?limit=1000', {
     headers: {
       accept: 'application/json',
       'x-api-key': buildIonosApiKey(connection.credentials || {}),
@@ -434,7 +552,7 @@ async function syncCloudflareDomains(connection, checkedAt) {
   let page = 1
 
   while (true) {
-    const response = await fetch(`https://api.cloudflare.com/client/v4/zones?per_page=100&page=${page}`, {
+    const response = await fetchWithTimeout(`https://api.cloudflare.com/client/v4/zones?per_page=100&page=${page}`, {
       headers: {
         accept: 'application/json',
         authorization: `Bearer ${apiToken}`,
@@ -531,6 +649,10 @@ function toIsoDate(value) {
   if (namecheapDate) {
     const [, month, day, year] = namecheapDate
     return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day))).toISOString()
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return new Date(`${raw}T00:00:00Z`).toISOString()
   }
 
   const normalized = raw.includes(' ') && !raw.includes('T') ? raw.replace(' ', 'T') : raw

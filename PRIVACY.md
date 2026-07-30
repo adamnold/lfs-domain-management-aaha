@@ -1,6 +1,6 @@
 # Privacy
 
-Local-First Domain Management is designed by Adam And His Agents (AAHA) to keep its primary application state on the user's device. This document describes the current `0.1.0` implementation, not planned behavior.
+Local-First Domain Management is designed by Adam And His Agents (AAHA) to keep its primary application state on the user's device. This document describes the current `0.1.0-beta.1` implementation, not planned behavior.
 
 ## Data stored locally
 
@@ -33,9 +33,9 @@ Those providers process requests under their own privacy and logging practices. 
 
 ## Browser and Electron storage boundaries
 
-The browser preview, Electron development server, and a future packaged Electron build may use different storage origins. Their profile stores are not automatically synchronized. Clearing site data or application data can permanently delete the only copy of a profile.
+The browser preview, Electron development server, and packaged Electron build use different storage origins. Their profile stores are not automatically synchronized. Clearing site data or application data can permanently delete the only copy of a profile.
 
-Version `0.1.0` copies valid encrypted records from the former `domain-desk:profiles:v1` key when the new `lfs-domain-management-aaha:profiles:v1` key is absent. It retains the former key for rollback compatibility.
+Version `0.1.0-beta.1` copies valid encrypted records from the former `domain-desk:profiles:v1` key when the new `lfs-domain-management-aaha:profiles:v1` key is absent. It retains the former key for rollback compatibility.
 
 ## Removing local data
 
