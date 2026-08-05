@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.aaha.lfs-domain-management-aaha</id>
+  <name>Local-First Domain Management</name>
+  <summary>Encrypted, local-first domain inventory across registrars</summary>
+  <developer id="com.aaha"><name>AAHA Local-First</name></developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-AAHA-Proprietary</project_license>
+  <content_rating type="oars-1.1"/>
+  <description>
+    <p>Local-First Domain Management keeps encrypted registrar profiles and domain inventory on the user's device.</p>
+    <p>It performs user-requested connection tests and inventory synchronization, but does not perform registrar write operations.</p>
+  </description>
+  <launchable type="desktop-id">com.aaha.lfs-domain-management-aaha.desktop</launchable>
+  <url type="homepage">https://github.com/adamnold/lfs-domain-management-aaha</url>
+  <provides><binary>local-first-domain-management</binary></provides>
+  <releases>
+    <release version="0.2.0-beta.1" date="2026-08-05" type="development"/>
+  </releases>
+</component>

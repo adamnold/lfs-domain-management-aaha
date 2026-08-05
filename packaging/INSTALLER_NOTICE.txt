@@ -1,0 +1,12 @@
+Local-First Domain Management v0.2.0-beta.1 is prerelease software.
+
+This installer is intentionally unsigned until Technology Biased LLC completes
+Microsoft Artifact Signing enrollment. Verify the published SHA-256 checksum
+before running it. Windows may display an unknown-publisher warning.
+
+The application stores encrypted vaults in the current user's application-data
+directory. Upgrade and uninstall operations do not intentionally remove that
+state. Use the in-application complete local-data deletion control when desired.
+
+Registrar operations in this beta are read-only connection tests and inventory
+synchronization. Registrar write operations are not included.

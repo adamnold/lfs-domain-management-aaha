@@ -1,98 +1,75 @@
 # Architecture
 
-## Overview
-
-Local-First Domain Management is an Electron application with a React/Vite renderer. It separates local UI and encrypted state from registrar network adapters through a preload-mediated IPC boundary.
+## Boundaries
 
 ```text
 React renderer
-  ├─ profile and vault UI
-  ├─ domain inventory, health placeholders, and audit views
-  └─ window.localFirstDomainManagement
-             │
-             ▼
-Electron preload bridge
-             │ IPC invoke
-             ▼
-Electron main process
-  ├─ public-IP lookup
-  ├─ registrar connection tests
-  └─ registrar inventory synchronization
-             │
-             ▼
-Third-party registrar APIs and ipify
+  -> narrow preload API
+  -> validated Electron IPC
+  -> main-process vault service and registrar adapters
+       -> OS-managed userData storage
+       -> Electron safeStorage / OS secret backend
+       -> user-requested registrar APIs and ipify
 ```
 
-## Renderer
+The renderer is sandboxed, has no Node integration, and does not receive a raw
+filesystem or cryptographic key interface. `electron/preload.cjs` exposes
+specific operations for vault lifecycle, profiles, settings, encrypted
+import/export, redacted diagnostics, deletion, connection tests, and inventory
+sync. Main-process IPC handlers reject calls from untrusted renderer URLs.
 
-`src/App.tsx` contains the current navigation and views. `src/registrars/catalog.ts` describes provider credential fields, setup guidance, and provider capability metadata. `src/registrars/runtime.ts` selects the Electron bridge when present and returns explicit browser-preview limitations otherwise.
+## Versioned vault
 
-The capability metadata describes registrar APIs. It is not an application authorization layer and does not establish that a write feature exists.
+`electron/vault.cjs` owns schema-v2 vaults. Each encrypted profile uses
+AES-256-GCM with a random salt and IV; its key is derived from the user's
+passphrase with PBKDF2-SHA-256 and 250,000 iterations. Writes go to a candidate
+file, are decrypted and schema-validated, and are atomically activated only
+after verification. The previous working envelope remains available for
+rollback.
 
-## Electron boundary
+The main process validates object shapes, IDs, settings, connections, inventory,
+health fields, and conflicts. It rejects malformed or duplicate identifiers.
+Profile keys exist only in main-process memory while unlocked.
 
-`electron/preload.cjs` exposes `window.localFirstDomainManagement` with four operations:
+Legacy renderer records are migrated only after successful unlock and schema
+validation. The new file is reopened before the renderer may remove that one
+legacy record, and the main process retains a rollback copy.
 
-- `getRuntimeMode()`
-- `getPublicIp()`
-- `testConnection(request)`
-- `syncDomains(connections)`
+## Secure remember-unlock
 
-`electron/main.cjs` implements their IPC handlers and the five current registrar adapters. Context isolation and renderer sandboxing are enabled, renderer Node integration is disabled, permissions default to denied, navigation is limited to the packaged renderer, and approved provider documentation links open in the system browser. IPC handlers verify that calls came from the application renderer. A broader independent security review has not been completed.
+Optional remember-unlock encrypts the derived profile key using Electron
+`safeStorage`. It is unavailable when the OS encryption backend is unavailable;
+on Linux it is also explicitly unavailable when Electron reports `basic_text`.
+The packaging layer provides access to Linux secret service/KWallet interfaces,
+Windows maps to DPAPI, and later macOS packaging maps to Keychain. No secret or
+signing credential is stored in the repository.
 
-## Local vault
+## Registrar and health behavior
 
-`src/lib/profileStore.ts` persists profile records in `localStorage`. `src/lib/cryptoVault.ts` encrypts the vault payload with AES-GCM using a key derived from the profile passphrase with PBKDF2-SHA-256.
+Five main-process adapters implement connection tests and inventory reads for
+Cloudflare, IONOS, Namecheap, Name.com, and Porkbun. Connections can be disabled;
+users may synchronize one enabled connection or all enabled connections.
+Failures preserve prior inventory while successful connections update.
 
-Canonical key:
+Requests time out after 30 seconds. Registrar writes are absent. Domain health
+is `unknown` whenever available inventory does not establish a factual result;
+zone inventory is not treated as proof of DNS, registrar, SSL, mail, or security
+health.
 
-```text
-lfs-domain-management-aaha:profiles:v1
-```
+## Packaging isolation
 
-Legacy compatibility key:
+The stable application ID is `com.aaha.lfs-domain-management-aaha`.
 
-```text
-domain-desk:profiles:v1
-```
+- AppImage embeds the Electron payload built on Ubuntu 22.04 with a pinned
+  AppImage tool and runtime.
+- Flatpak pins Freedesktop/Electron 25.08, uses `zypak`, grants no broad host
+  filesystem access, and uses desktop portals for file selection.
+- RPM embeds the verified Electron payload, supplies desktop integration, and
+  relies on RPM ownership so user state is not removed.
+- Windows uses a stable per-user Inno Setup AppId and an optional isolated
+  Technology Biased LLC Artifact Signing layer.
 
-When the canonical key is absent, the store reads valid legacy records and attempts to copy their original serialized encrypted records to the canonical key. It does not remove the legacy key. There is currently no schema validator, recovery service, cross-origin synchronization, or transactional database layer.
-
-## Data model
-
-Each encrypted vault contains:
-
-- Registrar connections and credentials
-- Managed-domain inventory snapshots
-- Audit events
-- Profile settings
-
-Domain health includes DNS, SSL, mail, and security fields. In `0.1.0`, most are placeholders. The DNS value is derived from inventory metadata and is not a complete live DNS-health test.
-
-## Registrar adapters
-
-The current adapters support connection tests and inventory reads for:
-
-- Cloudflare zones
-- IONOS DNS zones
-- Namecheap domains
-- Name.com domains
-- Porkbun domains
-
-They do not implement record editing, nameserver changes, renewal changes, registration, transfer, or deletion. Cloudflare and IONOS zone inventory should not be interpreted as proof that the account is the domain registrar.
-
-Each outbound request has a 30-second application timeout. Sync still runs saved connections sequentially and preserves inventory from a connection that fails while applying successful results from other connections.
-
-## Build paths
-
-- `npm run dev` starts the Vite browser preview on loopback.
-- `npm run desktop` starts Vite and the Electron development shell.
-- `npm run build` type-checks and builds the renderer.
-- `npm run package` builds a portable bundle for the current platform and architecture.
-- `npm run smoke` launches the production renderer against an explicitly supplied temporary user-data path and verifies the page plus preload bridge.
-
-Release-candidate automation builds and smoke-tests portable Linux x64 and Windows x64 bundles. There is no code signing, installer, or automatic updater.
-
-## Future design considerations
-
-Possible future work includes a validated data schema, transactional application-owned storage, backup/export and recovery paths, request cancellation, explicit health checks, signed installers, and automatic updates. These are design considerations, not commitments or implemented behavior.
+Platform paths, secure storage, process lifecycle, icons, and package metadata
+remain outside renderer application logic. A future macOS package therefore
+adds an `.icns` asset and Apple build/sign/notarization layer without redesigning
+the vault or registrar features.

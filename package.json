@@ -2,7 +2,7 @@
   "name": "lfs-domain-management-aaha",
   "productName": "Local-First Domain Management",
   "private": true,
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.1",
   "description": "AAHA Local-First Series desktop application for encrypted, on-device domain inventory across multiple registrars.",
   "author": "Adam And His Agents (AAHA)",
   "license": "UNLICENSED",
@@ -31,6 +31,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "package": "npm run build && node scripts/package-release.mjs",
+    "package:appimage": "npm run package && ./packaging/build-appimage.sh",
+    "package:flatpak": "npm run package && ./packaging/build-flatpak.sh",
+    "package:rpm": "npm run package && ./packaging/build-rpm.sh",
     "smoke": "electron electron/main.cjs --smoke-test",
     "verify": "npm run test && npm run lint && npm run build && npm audit --audit-level=high"
   },

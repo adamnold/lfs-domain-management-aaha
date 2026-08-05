@@ -5,12 +5,18 @@ import {
   AlertTriangle,
   Check,
   Database,
+  Download,
+  Edit3,
   Globe2,
   KeyRound,
   Lock,
   Plus,
   RefreshCcw,
+  Save,
+  Settings,
   ShieldCheck,
+  Trash2,
+  Upload,
   UserRound,
 } from 'lucide-react'
 import './App.css'
@@ -24,9 +30,20 @@ import {
   type NoticeTone,
 } from './lib/domainPresentation'
 import {
+  configureRememberUnlock,
   createProfile,
+  deleteAllLocalData,
+  deleteProfile,
+  exportEncryptedVault,
+  exportRedactedDiagnostics,
+  importEncryptedVault,
   loadProfiles,
+  lockProfile,
+  onVaultAutoLocked,
+  renameProfile,
   saveProfileSession,
+  secureStorageStatus,
+  unlockRemembered,
   unlockProfile,
   type ProfileSession,
 } from './lib/profileStore'
@@ -34,6 +51,7 @@ import { registrarCatalog, getRegistrar } from './registrars/catalog'
 import {
   getPublicIp,
   getRuntimeMode,
+  syncRegistrarConnection,
   syncRegistrarDomains,
   testRegistrarConnection,
 } from './registrars/runtime'
@@ -47,9 +65,10 @@ import type {
   RegistrarConnection,
   RegistrarId,
   RuntimeMode,
+  SecureStorageStatus,
 } from './types'
 
-type ViewId = 'overview' | 'connections' | 'domains' | 'health' | 'audit'
+type ViewId = 'overview' | 'connections' | 'domains' | 'health' | 'audit' | 'settings'
 
 type Notice = {
   tone: NoticeTone
@@ -62,36 +81,104 @@ const navigation: Array<{ id: ViewId; label: string; icon: typeof Globe2 }> = [
   { id: 'domains', label: 'Domains', icon: Globe2 },
   { id: 'health', label: 'Health', icon: ShieldCheck },
   { id: 'audit', label: 'Audit', icon: Database },
+  { id: 'settings', label: 'Security Settings', icon: Settings },
 ]
 
 const initialRuntime: RuntimeMode = { shell: 'browser' }
 const initialRegistrar = registrarCatalog[0].id
 
 function App() {
-  const [profiles, setProfiles] = useState<ProfileRecord[]>(() => loadProfiles())
+  const [profiles, setProfiles] = useState<ProfileRecord[]>([])
+  const [profilesLoading, setProfilesLoading] = useState(Boolean(window.localFirstDomainManagement))
   const [session, setSession] = useState<ProfileSession | null>(null)
   const [view, setView] = useState<ViewId>('overview')
   const [notice, setNotice] = useState<Notice | null>(null)
   const [runtime, setRuntime] = useState<RuntimeMode>(initialRuntime)
   const [isSyncing, setIsSyncing] = useState(false)
+  const [secureStorage, setSecureStorage] = useState<SecureStorageStatus>({
+    available: false,
+    backend: 'unavailable',
+    reason: 'Secure storage has not been checked yet.',
+  })
 
   useEffect(() => {
     getRuntimeMode().then(setRuntime).catch(() => setRuntime(initialRuntime))
+    if (!window.localFirstDomainManagement) {
+      return
+    }
+    Promise.all([loadProfiles(), secureStorageStatus()])
+      .then(([loadedProfiles, storage]) => {
+        setProfiles(loadedProfiles)
+        setSecureStorage(storage)
+      })
+      .catch((caught) => {
+        setNotice({
+          tone: 'error',
+          message: caught instanceof Error ? caught.message : 'Unable to load encrypted profiles.',
+        })
+      })
+      .finally(() => setProfilesLoading(false))
   }, [])
 
-  async function handleCreateProfile(name: string, passphrase: string) {
-    const nextSession = await createProfile(name, passphrase)
-    setProfiles(loadProfiles())
-    setSession(nextSession)
-    setView('overview')
-    setNotice({ tone: 'success', message: `Profile "${name}" created and unlocked.` })
+  useEffect(() => {
+    if (!window.localFirstDomainManagement) return undefined
+    return onVaultAutoLocked((profileId) => {
+      if (session?.profile.id === profileId) {
+        setSession(null)
+        setNotice({ tone: 'neutral', message: 'Profile locked after the configured idle period.' })
+      }
+    })
+  }, [session?.profile.id])
+
+  async function refreshProfiles() {
+    const loaded = await loadProfiles()
+    setProfiles(loaded)
+    return loaded
   }
 
-  async function handleUnlockProfile(profileId: string, passphrase: string) {
-    const nextSession = await unlockProfile(profileId, passphrase)
+  async function activateUnlockedSession(nextSession: ProfileSession, message: string) {
     setSession(nextSession)
     setView('overview')
-    setNotice({ tone: 'success', message: `Profile "${nextSession.profile.name}" unlocked.` })
+    setNotice({ tone: 'success', message })
+    const enabledConnections = nextSession.data.connections.filter((connection) => connection.enabled)
+    if (!nextSession.data.settings.syncOnUnlock || enabledConnections.length === 0) return
+    setIsSyncing(true)
+    try {
+      const result = await syncRegistrarDomains(enabledConnections)
+      const synchronized = await saveProfileSession({
+        ...nextSession,
+        data: applySyncResult(nextSession.data, result, nextSession.profile.name),
+      })
+      setSession(synchronized)
+      setNotice({ tone: syncNoticeTone(result), message: `Unlock sync: ${syncSummary(result)}` })
+    } catch (caught) {
+      setNotice({
+        tone: 'error',
+        message: caught instanceof Error ? caught.message : 'Unlock synchronization failed.',
+      })
+    } finally {
+      setIsSyncing(false)
+    }
+  }
+
+  async function handleCreateProfile(name: string, passphrase: string, rememberUnlock: boolean) {
+    const nextSession = await createProfile(name, passphrase, rememberUnlock)
+    await refreshProfiles()
+    await activateUnlockedSession(nextSession, `Profile "${name}" created and unlocked.`)
+  }
+
+  async function handleUnlockProfile(profileId: string, passphrase: string, rememberUnlock: boolean) {
+    const nextSession = await unlockProfile(profileId, passphrase, rememberUnlock)
+    await refreshProfiles()
+    await activateUnlockedSession(nextSession, `Profile "${nextSession.profile.name}" unlocked.`)
+  }
+
+  async function handleRememberedUnlock(profileId: string) {
+    const nextSession = await unlockRemembered(profileId)
+    await activateUnlockedSession(
+      nextSession,
+      `Profile "${nextSession.profile.name}" unlocked by this device.`,
+    )
   }
 
   async function persistData(
@@ -106,7 +193,7 @@ function App() {
       data: updater(session.data),
     })
     setSession(nextSession)
-    setProfiles(loadProfiles())
+    await refreshProfiles()
     if (nextNotice) {
       setNotice(nextNotice)
     }
@@ -116,9 +203,24 @@ function App() {
     return (
       <LockedProfiles
         profiles={profiles}
+        loading={profilesLoading}
+        secureStorage={secureStorage}
         notice={notice}
         onCreateProfile={handleCreateProfile}
         onUnlockProfile={handleUnlockProfile}
+        onRememberedUnlock={handleRememberedUnlock}
+        onImport={async (passphrase, conflict) => {
+          const result = await importEncryptedVault(passphrase, conflict)
+          await refreshProfiles()
+          setNotice({
+            tone: result.imported ? 'success' : 'neutral',
+            message: result.canceled
+              ? 'Encrypted import cancelled.'
+              : result.skipped
+                ? 'Conflicting encrypted profile was skipped.'
+                : 'Encrypted profile imported.',
+          })
+        }}
       />
     )
   }
@@ -187,15 +289,70 @@ function App() {
     }
   }
 
+  async function updateConnection(connection: RegistrarConnection) {
+    await persistData(
+      (current) => ({
+        ...current,
+        connections: current.connections.map((candidate) =>
+          candidate.id === connection.id ? { ...connection, updatedAt: new Date().toISOString() } : candidate,
+        ),
+        audit: [
+          createAuditEvent('connection.updated', connection.label, 'Connection settings updated locally.'),
+          ...current.audit,
+        ],
+      }),
+      { tone: 'success', message: `${connection.label} updated locally.` },
+    )
+  }
+
+  async function removeConnection(connection: RegistrarConnection) {
+    await persistData(
+      (current) => ({
+        ...current,
+        connections: current.connections.filter((candidate) => candidate.id !== connection.id),
+        domains: current.domains.filter((domain) => domain.connectionId !== connection.id),
+        audit: [
+          createAuditEvent('connection.deleted', connection.label, 'Connection and its cached inventory removed.'),
+          ...current.audit,
+        ],
+      }),
+      { tone: 'success', message: `${connection.label} deleted.` },
+    )
+  }
+
+  async function toggleConnection(connection: RegistrarConnection) {
+    await updateConnection({ ...connection, enabled: !connection.enabled })
+  }
+
+  async function syncOne(connection: RegistrarConnection) {
+    if (!connection.enabled) {
+      setNotice({ tone: 'neutral', message: 'Enable this connection before synchronizing it.' })
+      return
+    }
+    setIsSyncing(true)
+    try {
+      const result = await syncRegistrarConnection(connection)
+      await persistData(
+        (current) => applySyncResult(current, result, activeProfileName),
+        { tone: syncNoticeTone(result), message: syncSummary(result) },
+      )
+    } catch (caught) {
+      setNotice({ tone: 'error', message: caught instanceof Error ? caught.message : 'Connection sync failed.' })
+    } finally {
+      setIsSyncing(false)
+    }
+  }
+
   async function syncAll() {
-    if (data.connections.length === 0) {
+    const enabledConnections = data.connections.filter((connection) => connection.enabled)
+    if (enabledConnections.length === 0) {
       setNotice({ tone: 'neutral', message: 'Add at least one registrar connection before syncing.' })
       return
     }
 
     setIsSyncing(true)
     try {
-      const syncResult = await syncRegistrarDomains(data.connections)
+      const syncResult = await syncRegistrarDomains(enabledConnections)
       await persistData(
         (current) => applySyncResult(current, syncResult, activeProfileName),
         { tone: syncNoticeTone(syncResult), message: syncSummary(syncResult) },
@@ -272,7 +429,8 @@ function App() {
             <button
               type="button"
               className="icon-button"
-              onClick={() => {
+              onClick={async () => {
+                await lockProfile(session.profile.id)
                 setSession(null)
                 setNotice({ tone: 'neutral', message: 'Profile locked.' })
               }}
@@ -300,7 +458,12 @@ function App() {
             connections={data.connections}
             runtime={runtime}
             onAddConnection={addConnection}
+            onUpdateConnection={updateConnection}
+            onDeleteConnection={removeConnection}
+            onToggleConnection={toggleConnection}
             onTestConnection={testConnection}
+            onSyncConnection={syncOne}
+            isSyncing={isSyncing}
           />
         ) : null}
 
@@ -309,6 +472,21 @@ function App() {
         {view === 'health' ? <Health domains={data.domains} /> : null}
 
         {view === 'audit' ? <Audit events={data.audit} /> : null}
+
+        {view === 'settings' ? (
+          <SecuritySettings
+            session={session}
+            secureStorage={secureStorage}
+            onPersist={persistData}
+            onSessionChange={setSession}
+            onProfilesChange={refreshProfiles}
+            onNotice={setNotice}
+            onLock={() => {
+              setSession(null)
+              setView('overview')
+            }}
+          />
+        ) : null}
       </main>
     </div>
   )
@@ -316,14 +494,22 @@ function App() {
 
 function LockedProfiles({
   profiles,
+  loading,
+  secureStorage,
   notice,
   onCreateProfile,
   onUnlockProfile,
+  onRememberedUnlock,
+  onImport,
 }: {
   profiles: ProfileRecord[]
+  loading: boolean
+  secureStorage: SecureStorageStatus
   notice: Notice | null
-  onCreateProfile: (name: string, passphrase: string) => Promise<void>
-  onUnlockProfile: (profileId: string, passphrase: string) => Promise<void>
+  onCreateProfile: (name: string, passphrase: string, rememberUnlock: boolean) => Promise<void>
+  onUnlockProfile: (profileId: string, passphrase: string, rememberUnlock: boolean) => Promise<void>
+  onRememberedUnlock: (profileId: string) => Promise<void>
+  onImport: (passphrase: string, conflict: 'copy' | 'replace' | 'skip') => Promise<void>
 }) {
   const [profileId, setProfileId] = useState(profiles[0]?.id ?? '')
   const [unlockPassphrase, setUnlockPassphrase] = useState('')
@@ -332,6 +518,9 @@ function LockedProfiles({
   const [confirmPassphrase, setConfirmPassphrase] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [rememberUnlock, setRememberUnlock] = useState(false)
+  const [importPassphrase, setImportPassphrase] = useState('')
+  const [importConflict, setImportConflict] = useState<'copy' | 'replace' | 'skip'>('copy')
   const selectedProfileId = profileId || profiles[0]?.id || ''
 
   async function submitUnlock(event: FormEvent<HTMLFormElement>) {
@@ -339,7 +528,7 @@ function LockedProfiles({
     setBusy(true)
     setError('')
     try {
-      await onUnlockProfile(selectedProfileId, unlockPassphrase)
+      await onUnlockProfile(selectedProfileId, unlockPassphrase, rememberUnlock)
       setUnlockPassphrase('')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to unlock profile.')
@@ -362,7 +551,7 @@ function LockedProfiles({
       if (newPassphrase !== confirmPassphrase) {
         throw new Error('The profile passphrases do not match.')
       }
-      await onCreateProfile(name, newPassphrase)
+      await onCreateProfile(name, newPassphrase, rememberUnlock)
       setName('')
       setNewPassphrase('')
       setConfirmPassphrase('')
@@ -372,6 +561,22 @@ function LockedProfiles({
       setBusy(false)
     }
   }
+
+  async function submitImport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await onImport(importPassphrase, importConflict)
+      setImportPassphrase('')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Unable to import encrypted profile.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId)
 
   return (
     <main className="lock-screen">
@@ -388,6 +593,7 @@ function LockedProfiles({
 
         {notice ? <NoticeBanner notice={notice} /> : null}
         {error ? <NoticeBanner notice={{ tone: 'error', message: error }} /> : null}
+        {loading ? <p className="help-text">Loading encrypted profiles…</p> : null}
 
         {profiles.length > 0 ? (
           <form className="form-stack" onSubmit={submitUnlock}>
@@ -410,10 +616,31 @@ function LockedProfiles({
                 autoComplete="current-password"
               />
             </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={rememberUnlock}
+                disabled={!secureStorage.available}
+                onChange={(event) => setRememberUnlock(event.target.checked)}
+              />
+              Remember unlock on this device
+            </label>
+            {!secureStorage.available ? <p className="help-text">{secureStorage.reason}</p> : null}
             <button type="submit" disabled={busy || !selectedProfileId || unlockPassphrase.length === 0}>
               <Lock size={17} aria-hidden="true" />
               Unlock
             </button>
+            {selectedProfile?.remembered ? (
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={busy}
+                onClick={() => onRememberedUnlock(selectedProfile.id)}
+              >
+                <KeyRound size={17} aria-hidden="true" />
+                Unlock with this device
+              </button>
+            ) : null}
           </form>
         ) : null}
 
@@ -446,9 +673,46 @@ function LockedProfiles({
               autoComplete="new-password"
             />
           </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={rememberUnlock}
+              disabled={!secureStorage.available}
+              onChange={(event) => setRememberUnlock(event.target.checked)}
+            />
+            Remember unlock on this device
+          </label>
           <button type="submit" disabled={busy}>
             <Plus size={17} aria-hidden="true" />
             Create Profile
+          </button>
+        </form>
+
+        <form className="form-stack split-top" onSubmit={submitImport}>
+          <h2>Recover from encrypted export</h2>
+          <label>
+            Export passphrase
+            <input
+              type="password"
+              value={importPassphrase}
+              onChange={(event) => setImportPassphrase(event.target.value)}
+              autoComplete="current-password"
+            />
+          </label>
+          <label>
+            If the profile already exists
+            <select
+              value={importConflict}
+              onChange={(event) => setImportConflict(event.target.value as typeof importConflict)}
+            >
+              <option value="copy">Import as a copy</option>
+              <option value="replace">Replace existing profile</option>
+              <option value="skip">Skip import</option>
+            </select>
+          </label>
+          <button type="submit" className="secondary-button" disabled={busy || importPassphrase.length < 10}>
+            <Upload size={17} aria-hidden="true" />
+            Choose encrypted export
           </button>
         </form>
       </section>
@@ -503,18 +767,29 @@ function Connections({
   connections,
   runtime,
   onAddConnection,
+  onUpdateConnection,
+  onDeleteConnection,
+  onToggleConnection,
   onTestConnection,
+  onSyncConnection,
+  isSyncing,
 }: {
   connections: RegistrarConnection[]
   runtime: RuntimeMode
   onAddConnection: (connection: RegistrarConnection) => Promise<void>
+  onUpdateConnection: (connection: RegistrarConnection) => Promise<void>
+  onDeleteConnection: (connection: RegistrarConnection) => Promise<void>
+  onToggleConnection: (connection: RegistrarConnection) => Promise<void>
   onTestConnection: (connection: RegistrarConnection) => Promise<void>
+  onSyncConnection: (connection: RegistrarConnection) => Promise<void>
+  isSyncing: boolean
 }) {
   const [registrar, setRegistrar] = useState<RegistrarId>(initialRegistrar)
   const [label, setLabel] = useState(getRegistrar(initialRegistrar).name)
   const [credentials, setCredentials] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [formError, setFormError] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   const catalogItem = getRegistrar(registrar)
 
@@ -548,18 +823,27 @@ function Connections({
         throw new Error(`${missing.label} is required.`)
       }
       const now = new Date().toISOString()
-      await onAddConnection({
-        id: crypto.randomUUID(),
+      const existing = connections.find((connection) => connection.id === editingId)
+      const nextConnection: RegistrarConnection = {
+        id: existing?.id ?? crypto.randomUUID(),
         registrar,
         label: label.trim() || catalogItem.name,
         credentials,
-        status: 'untested',
-        statusMessage: 'Saved locally. Not tested yet.',
-        createdAt: now,
+        status: existing?.status ?? 'untested',
+        statusMessage: existing?.statusMessage ?? 'Saved locally. Not tested yet.',
+        createdAt: existing?.createdAt ?? now,
         updatedAt: now,
-      })
+        lastCheckedAt: existing?.lastCheckedAt,
+        enabled: existing?.enabled ?? true,
+      }
+      if (existing) {
+        await onUpdateConnection(nextConnection)
+      } else {
+        await onAddConnection(nextConnection)
+      }
       setCredentials(defaultCredentialsFor(catalogItem.id))
       setLabel(catalogItem.name)
+      setEditingId(null)
     } catch (caught) {
       setFormError(caught instanceof Error ? caught.message : 'Unable to save connection.')
     } finally {
@@ -567,11 +851,19 @@ function Connections({
     }
   }
 
+  function beginEdit(connection: RegistrarConnection) {
+    setEditingId(connection.id)
+    setRegistrar(connection.registrar)
+    setLabel(connection.label)
+    setCredentials({ ...connection.credentials })
+    setFormError('')
+  }
+
   return (
     <section className="two-column">
       <form className="panel form-stack" onSubmit={submitConnection}>
         <div className="panel-heading">
-          <h2>Add Connection</h2>
+          <h2>{editingId ? 'Edit Connection' : 'Add Connection'}</h2>
           <span className="runtime-badge">{runtime.shell}</span>
         </div>
 
@@ -648,8 +940,21 @@ function Connections({
 
         <button type="submit" disabled={busy}>
           <Plus size={17} aria-hidden="true" />
-          Save Connection
+          {editingId ? 'Save Changes' : 'Save Connection'}
         </button>
+        {editingId ? (
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              setEditingId(null)
+              setCredentials(defaultCredentialsFor(registrar))
+              setLabel(getRegistrar(registrar).name)
+            }}
+          >
+            Cancel edit
+          </button>
+        ) : null}
       </form>
 
       <div className="panel">
@@ -665,12 +970,46 @@ function Connections({
                 <strong>{connection.label}</strong>
                 <span>{getRegistrar(connection.registrar).name}</span>
                 <small>{connection.statusMessage}</small>
+                {!connection.enabled ? <small>Disabled — excluded from Sync registrars.</small> : null}
               </div>
               <div className="row-actions">
                 <StatusPill status={connection.status} />
-                <button type="button" className="secondary-button" onClick={() => onTestConnection(connection)}>
+                <button type="button" className="secondary-button" onClick={() => beginEdit(connection)}>
+                  <Edit3 size={16} aria-hidden="true" />
+                  Edit
+                </button>
+                <button type="button" className="secondary-button" onClick={() => onToggleConnection(connection)}>
+                  {connection.enabled ? 'Disable' : 'Enable'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={!connection.enabled}
+                  onClick={() => onTestConnection(connection)}
+                >
                   <RefreshCcw size={16} aria-hidden="true" />
                   Test
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={!connection.enabled || isSyncing}
+                  onClick={() => onSyncConnection(connection)}
+                >
+                  <RefreshCcw size={16} aria-hidden="true" />
+                  Sync
+                </button>
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => {
+                    if (window.confirm(`Delete ${connection.label} and its cached domain inventory?`)) {
+                      void onDeleteConnection(connection)
+                    }
+                  }}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  Delete
                 </button>
               </div>
             </article>
@@ -771,6 +1110,262 @@ function Health({ domains }: { domains: ManagedDomain[] }) {
             ))}
           </div>
         )}
+      </div>
+    </section>
+  )
+}
+
+function SecuritySettings({
+  session,
+  secureStorage,
+  onPersist,
+  onSessionChange,
+  onProfilesChange,
+  onNotice,
+  onLock,
+}: {
+  session: ProfileSession
+  secureStorage: SecureStorageStatus
+  onPersist: (
+    updater: (data: ProfileVaultData) => ProfileVaultData,
+    nextNotice?: Notice,
+  ) => Promise<void>
+  onSessionChange: (session: ProfileSession | null) => void
+  onProfilesChange: () => Promise<ProfileRecord[]>
+  onNotice: (notice: Notice) => void
+  onLock: () => void
+}) {
+  const [profileName, setProfileName] = useState(session.profile.name)
+  const [expiryWarningDays, setExpiryWarningDays] = useState(session.data.settings.expiryWarningDays)
+  const [autoLockMinutes, setAutoLockMinutes] = useState(session.data.settings.autoLockMinutes)
+  const [syncOnUnlock, setSyncOnUnlock] = useState(session.data.settings.syncOnUnlock)
+  const [rememberUnlock, setRememberUnlock] = useState(session.data.settings.rememberUnlock)
+  const [importPassphrase, setImportPassphrase] = useState('')
+  const [importConflict, setImportConflict] = useState<'copy' | 'replace' | 'skip'>('copy')
+  const [profileDeleteConfirmation, setProfileDeleteConfirmation] = useState('')
+  const [allDeleteConfirmation, setAllDeleteConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function saveSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setBusy(true)
+    try {
+      await configureRememberUnlock(session.profile.id, rememberUnlock)
+      await onPersist(
+        (current) => ({
+          ...current,
+          settings: {
+            ...current.settings,
+            expiryWarningDays,
+            autoLockMinutes,
+            syncOnUnlock,
+            rememberUnlock,
+          },
+          audit: [
+            createAuditEvent('settings.security.updated', session.profile.name, 'Security settings updated.'),
+            ...current.audit,
+          ],
+        }),
+        { tone: 'success', message: 'Security settings saved.' },
+      )
+    } catch (caught) {
+      onNotice({ tone: 'error', message: caught instanceof Error ? caught.message : 'Unable to save settings.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveProfileName() {
+    setBusy(true)
+    try {
+      const profile = await renameProfile(session.profile.id, profileName)
+      onSessionChange({ ...session, profile })
+      await onProfilesChange()
+      onNotice({ tone: 'success', message: 'Profile name updated.' })
+    } catch (caught) {
+      onNotice({ tone: 'error', message: caught instanceof Error ? caught.message : 'Unable to rename profile.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function importBackup() {
+    setBusy(true)
+    try {
+      const result = await importEncryptedVault(importPassphrase, importConflict)
+      await onProfilesChange()
+      onNotice({
+        tone: result.imported ? 'success' : 'neutral',
+        message: result.canceled
+          ? 'Encrypted import cancelled.'
+          : result.skipped
+            ? 'Conflicting profile skipped.'
+            : 'Encrypted profile imported.',
+      })
+      setImportPassphrase('')
+    } catch (caught) {
+      onNotice({ tone: 'error', message: caught instanceof Error ? caught.message : 'Encrypted import failed.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="view-stack settings-view">
+      <form className="panel form-stack" onSubmit={saveSettings}>
+        <div className="panel-heading">
+          <h2>Vault security</h2>
+          <span>{secureStorage.backend}</span>
+        </div>
+        <label>
+          Auto-lock after idle minutes (0 disables)
+          <input
+            type="number"
+            min="0"
+            max="1440"
+            value={autoLockMinutes}
+            onChange={(event) => setAutoLockMinutes(Number(event.target.value))}
+          />
+        </label>
+        <label>
+          Expiration warning window (days)
+          <input
+            type="number"
+            min="1"
+            max="365"
+            value={expiryWarningDays}
+            onChange={(event) => setExpiryWarningDays(Number(event.target.value))}
+          />
+        </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={syncOnUnlock}
+            onChange={(event) => setSyncOnUnlock(event.target.checked)}
+          />
+          Synchronize enabled connections after unlock
+        </label>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={rememberUnlock}
+            disabled={!secureStorage.available}
+            onChange={(event) => setRememberUnlock(event.target.checked)}
+          />
+          Remember unlock using the operating-system secure store
+        </label>
+        {!secureStorage.available ? <NoticeBanner notice={{ tone: 'neutral', message: secureStorage.reason }} /> : null}
+        <button type="submit" disabled={busy}>
+          <Save size={17} aria-hidden="true" />
+          Save security settings
+        </button>
+      </form>
+
+      <div className="panel form-stack">
+        <div className="panel-heading"><h2>Profile</h2><span>Encrypted locally</span></div>
+        <label>
+          Profile name
+          <input value={profileName} onChange={(event) => setProfileName(event.target.value)} />
+        </label>
+        <button type="button" className="secondary-button" disabled={busy} onClick={saveProfileName}>
+          <Edit3 size={17} aria-hidden="true" />
+          Rename profile
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy}
+          onClick={async () => {
+            const result = await exportEncryptedVault(session.profile.id)
+            onNotice({
+              tone: result.exported ? 'success' : 'neutral',
+              message: result.exported ? 'Encrypted vault exported.' : 'Encrypted export cancelled.',
+            })
+          }}
+        >
+          <Download size={17} aria-hidden="true" />
+          Export encrypted backup
+        </button>
+      </div>
+
+      <div className="panel form-stack">
+        <div className="panel-heading"><h2>Recovery and diagnostics</h2><span>Redacted</span></div>
+        <label>
+          Import passphrase
+          <input
+            type="password"
+            value={importPassphrase}
+            onChange={(event) => setImportPassphrase(event.target.value)}
+            autoComplete="current-password"
+          />
+        </label>
+        <label>
+          Import conflict
+          <select value={importConflict} onChange={(event) => setImportConflict(event.target.value as typeof importConflict)}>
+            <option value="copy">Import as copy</option>
+            <option value="replace">Replace</option>
+            <option value="skip">Skip</option>
+          </select>
+        </label>
+        <button type="button" className="secondary-button" disabled={busy || importPassphrase.length < 10} onClick={importBackup}>
+          <Upload size={17} aria-hidden="true" />
+          Choose encrypted import
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy}
+          onClick={async () => {
+            const result = await exportRedactedDiagnostics()
+            onNotice({
+              tone: result.exported ? 'success' : 'neutral',
+              message: result.exported ? 'Redacted diagnostics exported.' : 'Diagnostics export cancelled.',
+            })
+          }}
+        >
+          <Database size={17} aria-hidden="true" />
+          Export redacted diagnostics
+        </button>
+      </div>
+
+      <div className="panel form-stack danger-zone">
+        <div className="panel-heading"><h2>Destructive local actions</h2><span>Cannot be undone</span></div>
+        <label>
+          Type the profile name to delete this profile
+          <input value={profileDeleteConfirmation} onChange={(event) => setProfileDeleteConfirmation(event.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="danger-button"
+          disabled={busy || profileDeleteConfirmation !== session.profile.name}
+          onClick={async () => {
+            await deleteProfile(session.profile.id)
+            await onProfilesChange()
+            onNotice({ tone: 'success', message: 'Encrypted profile deleted from this device.' })
+            onLock()
+          }}
+        >
+          <Trash2 size={17} aria-hidden="true" />
+          Delete this profile
+        </button>
+        <label>
+          Type DELETE ALL LOCAL DATA to erase every local profile and renderer cache
+          <input value={allDeleteConfirmation} onChange={(event) => setAllDeleteConfirmation(event.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="danger-button"
+          disabled={busy || allDeleteConfirmation !== 'DELETE ALL LOCAL DATA'}
+          onClick={async () => {
+            await deleteAllLocalData(allDeleteConfirmation)
+            await onProfilesChange()
+            onNotice({ tone: 'success', message: 'All Local-First Domain Management data was deleted.' })
+            onLock()
+          }}
+        >
+          <Trash2 size={17} aria-hidden="true" />
+          Delete all local data
+        </button>
       </div>
     </section>
   )
@@ -898,6 +1493,7 @@ function titleForView(view: ViewId): string {
     domains: 'Domains',
     health: 'Health',
     audit: 'Audit',
+    settings: 'Security Settings',
   }
   return titles[view]
 }

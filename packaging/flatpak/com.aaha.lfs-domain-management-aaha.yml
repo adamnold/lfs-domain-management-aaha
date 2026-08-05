@@ -1,0 +1,40 @@
+app-id: com.aaha.lfs-domain-management-aaha
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+command: local-first-domain-management
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --talk-name=org.freedesktop.portal.Desktop
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.KLauncher
+  - --talk-name=org.kde.KWallet
+  - --talk-name=org.kde.kwalletd5
+  - --talk-name=org.kde.kwalletd6
+modules:
+  - name: lfs-domain-management-aaha
+    buildsystem: simple
+    build-commands:
+      - install -d /app/libexec/lfs-domain-management-aaha
+      - cp -a . /app/libexec/lfs-domain-management-aaha/
+      - install -Dm755 local-first-domain-management /app/bin/local-first-domain-management
+      - install -Dm644 com.aaha.lfs-domain-management-aaha.desktop /app/share/applications/com.aaha.lfs-domain-management-aaha.desktop
+      - install -Dm644 com.aaha.lfs-domain-management-aaha.metainfo.xml /app/share/metainfo/com.aaha.lfs-domain-management-aaha.metainfo.xml
+      - install -Dm644 lfs-domain-management-aaha.svg /app/share/icons/hicolor/scalable/apps/com.aaha.lfs-domain-management-aaha.svg
+    sources:
+      - type: dir
+        path: ../../out/Local-First-Domain-Management-linux-x64
+      - type: file
+        path: ../linux/local-first-domain-management
+      - type: file
+        path: ../linux/com.aaha.lfs-domain-management-aaha.desktop
+      - type: file
+        path: ../linux/com.aaha.lfs-domain-management-aaha.metainfo.xml
+      - type: file
+        path: ../../assets/lfs-domain-management-aaha.svg

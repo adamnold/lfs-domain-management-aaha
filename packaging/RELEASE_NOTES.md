@@ -1,24 +1,30 @@
-# Local-First Domain Management v0.1 Beta 1
+# Local-First Domain Management v0.2.0 Beta 1
 
-Last Updated: 2026-07-30
+Last Updated: 2026-08-05
 
-This is the first packaged public beta from Adam And His Agents (AAHA). It is a read-only domain inventory and registrar-connection application, not a complete domain-control product.
+This prerelease moves encrypted-vault ownership from renderer storage into a
+validated Electron main-process service and adds complete Linux/Windows package
+paths. It remains a read-only registrar inventory application.
 
 ## Included
 
-- Portable Linux x64 and Windows x64 bundles with no separate Node.js installation required.
-- Encrypted, passphrase-protected local profiles.
-- User-initiated connection tests and inventory sync for Cloudflare, IONOS, Namecheap, Name.com, and Porkbun.
-- Preserved inventory for a connection that fails while other successful connections update.
-- A 30-second application timeout for each registrar request.
-- Packaged-startup smoke checks on both release platforms.
+- Versioned AES-256-GCM main-process vaults with verified atomic writes
+- Safe legacy migration with rollback, encrypted backup/import, and conflicts
+- Auto-lock and optional secure OS-backed remember-unlock
+- Profile/connection edit, disable, delete, individual sync, and recovery
+- Redacted diagnostics, Security Settings, and complete local-data deletion
+- x86-64 AppImage, Flatpak, RPM/SRPM, shared-COPR-ready package, and Windows installer
+- Synthetic vault/regression tests, offline fixtures for all five read-only
+  registrar adapters, and a zero-vulnerability dependency audit
 
-## Important limitations
+## Distribution and security limits
 
-- The application does not edit DNS records, nameservers, renewals, forwarding, registrations, transfers, or deletions.
-- Health views are incomplete. DNS is inventory-derived; SSL, mail, and security values are placeholders unless explicitly shown otherwise.
-- There is no profile export, recovery service, operating-system keychain integration, installer, automatic updater, or formal independent security audit.
-- The executables are not code-signed. Verify `SHA256SUMS` before use and expect unknown-publisher warnings.
-- Live registrar acceptance is not automated because it requires user-owned credentials and provider accounts. Use least-privilege credentials.
-
-The application has no AAHA telemetry or analytics. User-initiated operations contact the selected registrar, and the Namecheap public-IP helper contacts ipify. See `PRIVACY.md` and `SECURITY.md` in the repository for the complete boundaries.
+- The Windows executable and installer are unsigned until Technology Biased LLC
+  completes Microsoft Artifact Signing.
+- The direct Flatpak bundle grants no broad host filesystem access. Import and
+  export use the desktop portal. It is not submitted to Flathub.
+- Registrar writes, cloud recovery, telemetry, `.deb`, macOS, and ARM64 builds
+  are absent.
+- Health remains `unknown` when inventory cannot establish a factual result.
+- Live registrar acceptance and the independent security-review gate remain
+  external prerequisites; use only user-owned least-privilege credentials.
