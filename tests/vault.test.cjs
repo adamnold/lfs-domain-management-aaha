@@ -145,7 +145,9 @@ test('encrypted import rejects corruption and supports copy conflicts', async ()
   }
 })
 
-test('plaintext Linux safeStorage disables remember unlock and diagnostics stay redacted', async () => {
+test('plaintext Linux safeStorage disables remember unlock and diagnostics stay redacted', {
+  skip: process.platform === 'win32',
+}, async () => {
   const harness = await createHarness('basic_text')
   try {
     const status = harness.service.secureStorageStatus()
