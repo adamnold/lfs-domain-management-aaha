@@ -202,3 +202,22 @@ jobs:
             release-artifacts/*.rpm
             release-artifacts/RPM-SOURCE-and-x86_64.sha256
           if-no-files-found: error
+
+  release-gate:
+    name: release-gate
+    if: always()
+    needs:
+      - windows-installer-release-candidate
+      - linux-appimage-flatpak-release-candidate
+      - fedora-rpm-release-candidate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every package gate
+        env:
+          WINDOWS_RESULT: ${{ needs.windows-installer-release-candidate.result }}
+          LINUX_RESULT: ${{ needs.linux-appimage-flatpak-release-candidate.result }}
+          RPM_RESULT: ${{ needs.fedora-rpm-release-candidate.result }}
+        run: |
+          test "$WINDOWS_RESULT" = success
+          test "$LINUX_RESULT" = success
+          test "$RPM_RESULT" = success
