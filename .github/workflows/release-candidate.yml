@@ -165,6 +165,7 @@ jobs:
           BUILD_PLATFORM: linux
           BUILD_ARCH: x64
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           npm ci
           npm run verify
           npm run package

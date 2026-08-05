@@ -20,7 +20,7 @@ $package = Get-Content -LiteralPath (Join-Path $repoRoot "package.json") -Raw | 
 if ($package.version -ne $expectedVersion) {
     throw "Expected package version $expectedVersion; received $($package.version)."
 }
-$signingValues = @($SignTool, $ArtifactSigningDlib, $SigningMetadata) | Where-Object { $_ }
+$signingValues = @(@($SignTool, $ArtifactSigningDlib, $SigningMetadata) | Where-Object { $_ })
 if ($signingValues.Count -notin @(0, 3)) {
     throw "SignTool, ArtifactSigningDlib, and SigningMetadata must be provided together."
 }
