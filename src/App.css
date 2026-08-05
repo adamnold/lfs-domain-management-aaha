@@ -231,6 +231,12 @@ button:disabled {
   border-color: var(--accent-border);
 }
 
+.danger-button {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: white;
+}
+
 .status-pill,
 .runtime-badge {
   border-radius: 999px;
@@ -272,6 +278,18 @@ button:disabled {
   color: var(--text-strong);
   font-size: 14px;
   font-weight: 800;
+}
+
+.form-stack .checkbox-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  justify-content: start;
+}
+
+.checkbox-row input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
 }
 
 input,
@@ -335,7 +353,7 @@ button:focus-visible {
 
 .connection-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 128px;
+  grid-template-columns: minmax(0, 1fr) 150px;
   align-items: start;
   gap: 14px;
   padding: 14px;
@@ -362,8 +380,18 @@ button:focus-visible {
 }
 
 .row-actions .secondary-button,
+.row-actions .danger-button,
 .row-actions .status-pill {
   width: 100%;
+}
+
+.settings-view {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  align-items: start;
+}
+
+.danger-zone {
+  border-color: color-mix(in srgb, var(--danger), transparent 55%);
 }
 
 .row-actions .status-pill {

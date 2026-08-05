@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { chmod, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { packager } from '@electron/packager'
@@ -11,7 +11,7 @@ const electronPackageJson = JSON.parse(
 )
 const platform = process.env.BUILD_PLATFORM || process.platform
 const arch = process.env.BUILD_ARCH || process.arch
-const iconExtension = platform === 'win32' ? 'ico' : 'png'
+const iconExtension = platform === 'win32' ? 'ico' : platform === 'darwin' ? 'icns' : 'png'
 const bundleName = 'Local-First-Domain-Management'
 
 const outputPaths = await packager({
@@ -24,18 +24,18 @@ const outputPaths = await packager({
   appVersion: packageJson.version,
   buildVersion: packageJson.version,
   appBundleId: 'com.aaha.lfs-domain-management-aaha',
-  appCopyright: 'Copyright 2026 Adam And His Agents (AAHA). All rights reserved.',
+  appCopyright: 'Copyright 2026 Technology Biased LLC. All rights reserved.',
   executableName: 'lfs-domain-management-aaha',
   icon: path.join(projectDirectory, 'assets', `lfs-domain-management-aaha.${iconExtension}`),
   asar: true,
   overwrite: true,
   prune: true,
   ignore: [
-    /^\/(?:\.git|\.github|node_modules|out|release-artifacts|src|public|scripts|tests)(?:\/|$)/,
+    /^\/(?:\.git|\.github|\.flatpak-builder|build|node_modules|out|release-artifacts|src|public|scripts|tests)(?:\/|$)/,
     /^\/(?:eslint\.config\.js|tsconfig(?:\.[^.]+)?\.json|vite\.config\.ts|package-lock\.json)$/,
   ],
   win32metadata: {
-    CompanyName: 'Adam And His Agents (AAHA)',
+    CompanyName: 'Technology Biased LLC',
     FileDescription: 'Local-First Domain Management',
     InternalName: 'lfs-domain-management-aaha',
     OriginalFilename: 'lfs-domain-management-aaha.exe',
@@ -44,5 +44,6 @@ const outputPaths = await packager({
 })
 
 for (const outputPath of outputPaths) {
+  await chmod(outputPath, 0o755)
   console.log(`Packaged ${platform}/${arch}: ${outputPath}`)
 }

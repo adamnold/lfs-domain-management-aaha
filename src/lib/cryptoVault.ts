@@ -6,7 +6,7 @@ const ITERATIONS = 250_000
 
 export function createEmptyVaultData(): ProfileVaultData {
   return {
-    version: 1,
+    version: 2,
     connections: [],
     domains: [],
     audit: [],
@@ -14,6 +14,8 @@ export function createEmptyVaultData(): ProfileVaultData {
       expiryWarningDays: 30,
       enableLocalAlerts: true,
       syncOnUnlock: false,
+      autoLockMinutes: 15,
+      rememberUnlock: false,
     },
   }
 }

@@ -31,9 +31,11 @@ Before submitting a pull request:
 ```bash
 npm run lint
 npm run build
+npm test
+npm audit --audit-level=high
 ```
 
-The repository does not yet include an automated unit or integration test suite. Explain any manual verification performed and use only synthetic data.
+The repository includes synthetic unit, timeout, presentation, and main-process vault tests. Explain any additional packaged or manual verification and use only synthetic data.
 
 ## Change guidelines
 
@@ -52,6 +54,8 @@ The repository does not yet include an automated unit or integration test suite.
 - [ ] No secrets or private account data are present.
 - [ ] `npm run lint` passes.
 - [ ] `npm run build` passes.
+- [ ] `npm test` and the full dependency audit pass.
+- [ ] Relevant AppImage, Flatpak, RPM, or Windows packaged-startup gates pass.
 - [ ] Storage and migration behavior are documented when applicable.
 - [ ] Privacy and security effects are described.
 - [ ] Screenshots use synthetic domains and accounts.

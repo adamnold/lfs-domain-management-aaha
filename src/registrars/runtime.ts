@@ -57,3 +57,12 @@ export async function syncRegistrarDomains(
 
   return window.localFirstDomainManagement.syncDomains(connections)
 }
+
+export async function syncRegistrarConnection(
+  connection: RegistrarConnection,
+): Promise<DomainSyncResult> {
+  if (!window.localFirstDomainManagement) {
+    return syncRegistrarDomains([connection])
+  }
+  return window.localFirstDomainManagement.syncConnection(connection)
+}

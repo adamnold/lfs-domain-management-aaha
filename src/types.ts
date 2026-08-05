@@ -35,6 +35,7 @@ export type RegistrarConnection = {
   createdAt: string
   updatedAt: string
   lastCheckedAt?: string
+  enabled: boolean
 }
 
 export type DomainHealth = {
@@ -70,10 +71,12 @@ export type ProfileSettings = {
   expiryWarningDays: number
   enableLocalAlerts: boolean
   syncOnUnlock: boolean
+  autoLockMinutes: number
+  rememberUnlock: boolean
 }
 
 export type ProfileVaultData = {
-  version: 1
+  version: 2
   connections: RegistrarConnection[]
   domains: ManagedDomain[]
   audit: AuditEvent[]
@@ -81,7 +84,7 @@ export type ProfileVaultData = {
 }
 
 export type EncryptedVault = {
-  version: 1
+  version: 1 | 2
   algorithm: 'AES-GCM'
   kdf: 'PBKDF2-SHA-256'
   iterations: number
@@ -95,7 +98,31 @@ export type ProfileRecord = {
   name: string
   createdAt: string
   updatedAt: string
+  remembered?: boolean
+  legacy?: boolean
+}
+
+export type LegacyProfileRecord = Omit<ProfileRecord, 'remembered' | 'legacy'> & {
   vault: EncryptedVault
+}
+
+export type SecureStorageStatus = {
+  available: boolean
+  backend: string
+  reason: string
+}
+
+export type ProfileSession = {
+  profile: ProfileRecord
+  data: ProfileVaultData
+  secureStorage: SecureStorageStatus
+}
+
+export type VaultStatus = {
+  profileId: string
+  unlocked: boolean
+  remembered: boolean
+  secureStorage: SecureStorageStatus
 }
 
 export type RuntimeMode = {

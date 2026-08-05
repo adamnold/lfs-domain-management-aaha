@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Local-First Domain Management
+Comment=Encrypted local domain inventory across registrars
+Exec=local-first-domain-management
+Icon=com.aaha.lfs-domain-management-aaha
+Terminal=false
+Categories=Utility;
+Keywords=domain;registrar;inventory;local-first;
+StartupNotify=true

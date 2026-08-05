@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+if [ -n "${FLATPAK_ID:-}" ]; then
+    export GTK_USE_PORTAL=1
+    exec zypak-wrapper /app/libexec/lfs-domain-management-aaha/lfs-domain-management-aaha "$@"
+fi
+
+if [ -n "${APPDIR:-}" ]; then
+    exec "$APPDIR/usr/libexec/lfs-domain-management-aaha/lfs-domain-management-aaha" "$@"
+fi
+
+exec /usr/libexec/lfs-domain-management-aaha/lfs-domain-management-aaha "$@"

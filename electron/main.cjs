@@ -1,7 +1,9 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } = require('electron')
+const fs = require('node:fs/promises')
 const path = require('node:path')
 const { fileURLToPath } = require('node:url')
 const { fetchWithTimeout } = require('./network.cjs')
+const { VaultService } = require('./vault.cjs')
 
 const APP_ID = 'com.aaha.lfs-domain-management-aaha'
 const APP_INDEX_PATH = path.resolve(__dirname, '..', 'dist', 'index.html')
@@ -14,6 +16,7 @@ const allowedExternalHosts = new Set([
   'docs.name.com',
   'porkbun.com',
 ])
+let vaultService = null
 
 app.setName('Local-First Domain Management')
 app.setAppUserModelId(APP_ID)
@@ -94,16 +97,27 @@ function configureSmokeTest(win) {
 
   win.webContents.once('did-finish-load', async () => {
     try {
-      const state = await win.webContents.executeJavaScript(`({
+      const state = await win.webContents.executeJavaScript(`(async () => ({
         title: document.title,
         heading: document.querySelector('h1')?.textContent ?? '',
-        bridgeReady: typeof window.localFirstDomainManagement?.getRuntimeMode === 'function'
-      })`)
+        bridgeReady: typeof window.localFirstDomainManagement?.getRuntimeMode === 'function',
+        secureStorage: await window.localFirstDomainManagement?.secureStorageStatus?.()
+      }))()`)
       const valid =
         state.title.includes('Local-First Domain Management') &&
         state.heading.includes('Local-First Domain Management') &&
         state.bridgeReady === true
-      finish(valid ? 0 : 1, valid ? 'SMOKE_TEST_OK' : `SMOKE_TEST_FAILED: ${JSON.stringify(state)}`)
+      finish(
+        valid ? 0 : 1,
+        valid
+          ? JSON.stringify({
+              status: 'ok',
+              app_version: app.getVersion(),
+              app_id: APP_ID,
+              secure_storage: state.secureStorage,
+            })
+          : `SMOKE_TEST_FAILED: ${JSON.stringify(state)}`,
+      )
     } catch (error) {
       finish(1, `SMOKE_TEST_FAILED: ${error instanceof Error ? error.message : 'unknown error'}`)
     }
@@ -139,7 +153,17 @@ function assertTrustedIpcSender(event) {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  vaultService = new VaultService({
+    app,
+    safeStorage,
+    onAutoLock: (profileId) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send('vault:autoLocked', { profileId })
+      }
+    },
+  })
+  await vaultService.initialize()
   createWindow()
 
   app.on('activate', () => {
@@ -153,6 +177,109 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('before-quit', () => {
+  vaultService?.close()
+})
+
+function requireVaultService() {
+  if (!vaultService) {
+    throw new Error('The encrypted vault service is not ready.')
+  }
+  return vaultService
+}
+
+function trustedHandle(channel, handler) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    assertTrustedIpcSender(event)
+    return handler(requireVaultService(), ...args)
+  })
+}
+
+trustedHandle('vault:listProfiles', async (vault) => {
+  const profiles = vault.listProfiles()
+  return Promise.all(
+    profiles.map(async (profile) => ({
+      ...profile,
+      remembered: await vault.hasRememberedUnlock(profile.id),
+    })),
+  )
+})
+
+trustedHandle('vault:inspectLegacy', (vault, raw) => vault.inspectLegacyProfiles(raw))
+trustedHandle('vault:create', (vault, request) => vault.createProfile(request || {}))
+trustedHandle('vault:unlock', (vault, request) => vault.unlockProfile(request || {}))
+trustedHandle('vault:unlockRemembered', (vault, profileId) => vault.unlockRemembered(profileId))
+trustedHandle('vault:migrateLegacy', (vault, request) => vault.migrateLegacyProfile(request || {}))
+trustedHandle('vault:lock', (vault, profileId) => vault.lockProfile(profileId))
+trustedHandle('vault:status', async (vault, profileId) => ({
+  ...vault.vaultStatus(profileId),
+  remembered: await vault.hasRememberedUnlock(profileId),
+}))
+trustedHandle('vault:getData', (vault, profileId) => vault.getData(profileId))
+trustedHandle('vault:saveData', (vault, profileId, data) => vault.saveData(profileId, data))
+trustedHandle('vault:renameProfile', (vault, profileId, name) => vault.renameProfile(profileId, name))
+trustedHandle('vault:deleteProfile', (vault, profileId) => vault.deleteProfile(profileId))
+trustedHandle('vault:configureRememberUnlock', (vault, profileId, enabled) =>
+  vault.configureRememberUnlock(profileId, enabled === true),
+)
+trustedHandle('vault:secureStorageStatus', (vault) => vault.secureStorageStatus())
+
+trustedHandle('vault:export', async (vault, profileId) => {
+  const payload = await vault.exportProfile(profileId)
+  const profile = vault.listProfiles().find((candidate) => candidate.id === profileId)
+  const safeName = (profile?.name || 'profile').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 80)
+  const result = await dialog.showSaveDialog({
+    title: 'Export encrypted domain vault',
+    defaultPath: `${safeName || 'profile'}.aaha-domain-vault.json`,
+    filters: [{ name: 'Encrypted AAHA domain vault', extensions: ['json'] }],
+  })
+  if (result.canceled || !result.filePath) return { exported: false, canceled: true }
+  await fs.writeFile(result.filePath, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+  return { exported: true, canceled: false }
+})
+
+trustedHandle('vault:import', async (vault, request) => {
+  const result = await dialog.showOpenDialog({
+    title: 'Import encrypted domain vault',
+    properties: ['openFile'],
+    filters: [{ name: 'Encrypted AAHA domain vault', extensions: ['json'] }],
+  })
+  if (result.canceled || result.filePaths.length !== 1) return { imported: false, canceled: true }
+  const [filePath] = result.filePaths
+  const stat = await fs.stat(filePath)
+  if (!stat.isFile() || stat.size > 25 * 1024 * 1024) {
+    throw new Error('The selected encrypted vault export is not a bounded regular file.')
+  }
+  const payload = JSON.parse(await fs.readFile(filePath, 'utf8'))
+  return {
+    ...(await vault.importProfile({
+      payload,
+      passphrase: request?.passphrase,
+      conflict: request?.conflict,
+    })),
+    canceled: false,
+  }
+})
+
+trustedHandle('vault:exportDiagnostics', async (vault) => {
+  const diagnostics = await vault.diagnostics()
+  const result = await dialog.showSaveDialog({
+    title: 'Export redacted diagnostics',
+    defaultPath: 'Local-First-Domain-Management-diagnostics.json',
+    filters: [{ name: 'JSON diagnostics', extensions: ['json'] }],
+  })
+  if (result.canceled || !result.filePath) return { exported: false, canceled: true }
+  await fs.writeFile(result.filePath, `${JSON.stringify(diagnostics, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+  return { exported: true, canceled: false }
+})
+
+trustedHandle('vault:deleteAllLocalData', async (vault, confirmation) => {
+  const result = await vault.deleteAllLocalData(confirmation)
+  await session.defaultSession.clearStorageData()
+  await session.defaultSession.clearCache()
+  return result
 })
 
 ipcMain.handle('runtime:getMode', (event) => {
@@ -239,6 +366,41 @@ ipcMain.handle('registrar:syncDomains', async (event, connections) => {
   }
 
   return { checkedAt, domains, results }
+})
+
+ipcMain.handle('registrar:syncConnection', async (event, connection) => {
+  assertTrustedIpcSender(event)
+  const checkedAt = new Date().toISOString()
+  try {
+    const domains = await syncConnectionDomains(connection, checkedAt)
+    return {
+      checkedAt,
+      domains,
+      results: [{
+        connectionId: connection.id,
+        registrar: connection.registrar,
+        label: connection.label,
+        ok: true,
+        checkedAt,
+        message: `Synced ${domains.length} domain(s).`,
+        domainCount: domains.length,
+      }],
+    }
+  } catch (error) {
+    return {
+      checkedAt,
+      domains: [],
+      results: [{
+        connectionId: connection.id,
+        registrar: connection.registrar,
+        label: connection.label,
+        ok: false,
+        checkedAt,
+        message: error instanceof Error ? error.message : 'Domain sync failed.',
+        domainCount: 0,
+      }],
+    }
+  }
 })
 
 async function syncConnectionDomains(connection, checkedAt) {
@@ -598,7 +760,7 @@ function mapDomain(connection, checkedAt, domain) {
     tags: stringArray(domain.tags),
     updatedAt: checkedAt,
     health: {
-      dns: domain.dnsManaged ? 'ok' : 'unknown',
+      dns: 'unknown',
       ssl: 'unknown',
       mail: 'unknown',
       security: 'unknown',
@@ -665,7 +827,7 @@ function toIsoDate(value) {
 
 function parseNamecheapDomains(xml) {
   const domains = []
-  const domainPattern = /<Domain\b([^/>]*)\/>/g
+  const domainPattern = /<Domain\b([^>]*)\/\s*>/g
   let match = domainPattern.exec(xml)
 
   while (match) {
