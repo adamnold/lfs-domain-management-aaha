@@ -181,7 +181,10 @@ jobs:
           runuser -u aaha-tester -- sh -c 'printf preserved > "$HOME/.config/Local-First Domain Management/state-preservation-sentinel"'
           smoke_root="$(mktemp -d)"
           chown aaha-tester:aaha-tester "$smoke_root"
-          runuser -u aaha-tester -- env HOME=/home/aaha-tester LFS_DOMAIN_SMOKE_USER_DATA="$smoke_root" xvfb-run -a local-first-domain-management --smoke-test
+          # GitHub's Fedora job already runs inside a restricted container where
+          # Chromium cannot create its nested PID/network sandbox namespaces.
+          # The installed launcher remains sandboxed; this flag is smoke-only.
+          runuser -u aaha-tester -- env HOME=/home/aaha-tester LFS_DOMAIN_SMOKE_USER_DATA="$smoke_root" xvfb-run -a local-first-domain-management --no-sandbox --smoke-test
           dnf reinstall -y "$rpm_file"
           dnf remove -y --no-autoremove lfs-domain-management-aaha
           test -f "$state_root/state-preservation-sentinel"
