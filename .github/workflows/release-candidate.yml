@@ -90,7 +90,7 @@ jobs:
       - name: Install package tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y appstream-compose curl desktop-file-utils flatpak libfuse2 xvfb
+          sudo apt-get install -y appstream-compose curl dbus-x11 desktop-file-utils flatpak libfuse2 xvfb
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.freedesktop.Platform//25.08
 
@@ -137,7 +137,7 @@ jobs:
           flatpak_state="$HOME/.var/app/com.aaha.lfs-domain-management-aaha/data/aaha-package-state"
           flatpak run --command=sh com.aaha.lfs-domain-management-aaha//beta -c 'mkdir -p "$XDG_DATA_HOME/aaha-package-state"; printf preserved > "$XDG_DATA_HOME/aaha-package-state/sentinel"'
           smoke_state="$(mktemp -d)"
-          flatpak run --env=LFS_DOMAIN_SMOKE_USER_DATA="$smoke_state" com.aaha.lfs-domain-management-aaha//beta --smoke-test
+          dbus-run-session -- xvfb-run -a flatpak run --env=LFS_DOMAIN_SMOKE_USER_DATA="$smoke_state" com.aaha.lfs-domain-management-aaha//beta --smoke-test
           flatpak install --user -y --reinstall release-artifacts/Local-First-Domain-Management-v0.2.0-beta.1-x86_64.flatpak
           flatpak uninstall --user -y com.aaha.lfs-domain-management-aaha
           test -f "$flatpak_state/sentinel"
